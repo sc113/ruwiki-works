@@ -254,9 +254,12 @@ class WikiClient:
                 raise WikiError("history-title-mismatch")
             for entry in page.get("revisions", []):
                 if entry["revid"] == revision:
-                    content = entry.get("slots", {}).get("main", {}).get("content")
-                    if content is None:
+                    slot = entry.get("slots", {}).get("main", {})
+                    if "texthidden" in slot or "texthidden" in entry:
                         raise WikiError("hidden-history")
+                    content = slot.get("content")
+                    if content is None:
+                        raise WikiError("incomplete-history")
                     return content
         raise WikiError("incomplete-history")
 

@@ -128,3 +128,15 @@ def test_historical_revision_content_cannot_be_taken_from_another_article(settin
         'revisions': [{'revid': 1, 'slots': {'main': {'content': 'wrong text'}}}]}]}})
     with pytest.raises(WikiError, match='history-title-mismatch'):
         client.historical_text('Пример', 1)
+
+
+@pytest.mark.parametrize('slot,code', [
+    ({'texthidden': True}, 'hidden-history'),
+    ({}, 'incomplete-history'),
+])
+def test_missing_historical_text_is_only_hidden_when_marked_by_the_api(settings, slot, code):
+    client = WikiClient(settings)
+    client.request = Mock(return_value={'query': {'pages': [{'title': 'Пример',
+        'revisions': [{'revid': 1, 'slots': {'main': slot}}]}]}})
+    with pytest.raises(WikiError, match=code):
+        client.historical_text('Пример', 1)

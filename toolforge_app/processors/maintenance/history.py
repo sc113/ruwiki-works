@@ -42,6 +42,7 @@ class History:
         self.wiki, self.base, self.config, self.event = wiki, base, config, event
         self.index = None
         self.cache = OrderedDict()
+        self.hidden_positions = set()
         self.current_headings = {str(h.title).strip() for h in mwparserfromhell.parse(base.text).filter_headings()}
 
     def records(self):
@@ -51,9 +52,19 @@ class History:
         return self.index
 
     def snapshot(self, position):
+        if position in self.hidden_positions:
+            return None
         if position not in self.cache:
             entry = self.records()[position]
-            text = self.base.text if entry["id"] == self.base.revision else self.wiki.historical_text(self.base.title, entry["id"])
+            try:
+                text = (self.base.text if entry["id"] == self.base.revision
+                        else self.wiki.historical_text(self.base.title, entry["id"]))
+            except WikiError as exc:
+                if exc.code != "hidden-history":
+                    raise
+                self.hidden_positions.add(position)
+                self.event("history_hidden", "Скрытая версия пропущена при поиске даты", revision=entry["id"])
+                return None
             self.cache[position] = template_occurrences(mwparserfromhell.parse(text))
             if len(self.cache) > 8:
                 self.cache.popitem(last=False)
@@ -67,8 +78,11 @@ class History:
         memo = {}
         def present(position):
             if position not in memo:
+                snapshot = self.snapshot(position)
+                if snapshot is None:
+                    return None
                 matches = []
-                for template, heading in self.snapshot(position):
+                for template, heading in snapshot:
                     if section is not None and not section_match(section, heading):
                         continue
                     name = normalize(template.name)
@@ -104,11 +118,11 @@ class History:
             return None
         mode, found = self.config["search_mode"], None
         if mode == 1:
-            while end >= 0 and not present(end):
-                end -= 1
-            while end >= 0 and present(end):
-                found = end
-                end -= 1
+            for position in range(end, -1, -1):
+                if present(position):
+                    found = position
+                elif found is not None and position not in self.hidden_positions:
+                    break  # Only a visible absence ends the continuous installation.
         elif mode == 2:
             found = next((i for i in range(len(records)) if present(i)), None)
         else:
@@ -119,6 +133,8 @@ class History:
                 middle = (low + high) // 2
                 if present(middle):
                     found, high = middle, middle - 1
+                elif middle in self.hidden_positions:
+                    break  # The linear verification can proceed across this gap.
                 else:
                     low = middle + 1
             bound = found + 1 if found is not None else len(records)

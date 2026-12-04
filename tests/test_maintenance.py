@@ -23,8 +23,9 @@ DATE_CAT2 = 'Категория:Вторая без дат'
 
 class MaintenanceWiki:
     """Small real history fixtures; category contents change after fake saves."""
-    def __init__(self, texts=None, *, remains=False):
+    def __init__(self, texts=None, *, remains=False, hidden=()):
         self.texts = texts or ['Текст', '{{проверить факты}}']
+        self.hidden = set(hidden)
         self.base = Revision('Пример', len(self.texts), 1, self.texts[-1])
         self.edits, self.calls = [], []
         self.remains, self.fail_monitor, self.conflict = remains, False, False
@@ -67,6 +68,8 @@ class MaintenanceWiki:
 
     def historical_text(self, title, revision):
         self.request_guard()
+        if revision in self.hidden:
+            raise WikiError("hidden-history")
         return self.texts[revision - 1]
 
     def edit_article(self, base, text, summary, allowed):
@@ -107,6 +110,16 @@ def test_search_modes_handle_removal_and_reinstallation(mode, day):
     text, changes, _ = transform(wiki, search_mode=mode)
     assert f'дата=2020-01-{day:02d}' in text
     assert changes[0]['revision'] == day
+
+
+@pytest.mark.parametrize('mode,revision', [(1, 3), (2, 1), (3, 1)])
+def test_search_modes_cross_hidden_revisions_and_respect_visible_removals(mode, revision):
+    wiki = MaintenanceWiki(['{{Факты}}', 'Снято', '{{Факты}}', 'Скрытый текст',
+                            '{{Факты}}', '{{Факты}}', '{{Факты}}'], hidden=[4])
+    _, changes, notes = transform(wiki, search_mode=mode)
+    assert not notes
+    assert changes[0]['revision'] == revision
+    assert changes[0]['date'] == f'2020-01-{revision:02d}'
 
 
 def test_dates_preserve_parameters_comments_and_existing_dates():
@@ -202,32 +215,19 @@ def test_rq_uses_earlier_standalone_history_and_deduplicates_synonyms():
     assert len(changes) == 1
 
 
-@pytest.mark.parametrize("hidden_revision", [1, 2])
-def test_rq_can_use_a_verified_parameter_date_if_only_standalone_history_is_hidden(
-        settings, store, hidden_revision):
+def test_rq_finds_an_earlier_standalone_template_across_a_hidden_revision(settings, store):
     settings.wiki_write = True
     configure(store, RQ, search_mode=1)
-    wiki = MaintenanceWiki(['Старая версия', 'Текст без замечания', '== Ссылки ==\n{{Rq|sources}}'])
-    historical_text = wiki.historical_text
-
-    def read_history(title, revision):
-        if revision == hidden_revision:
-            raise WikiError("hidden-history")
-        return historical_text(title, revision)
-
-    wiki.historical_text = read_history
+    wiki = MaintenanceWiki(['Текст', '== Ссылки ==\n{{Нет источников}}', 'Скрытый текст',
+                            '== Ссылки ==\nТекст без замечания', '== Ссылки ==\n{{Rq|sources}}'],
+                           hidden=[3])
     MaintenanceWorker(settings, store, RQ, wiki).execute(queued(store, RQ))
     run = store.list_runs(processor=RQ)[0]
-    if hidden_revision == 2:
-        assert not wiki.edits
-        assert report(store, RQ)['problems'] == 1
-        assert any(e.get('error') == 'hidden-history' for e in json.loads(run['events']))
-        return
     assert run['status'] == 'success'
     assert report(store, RQ)['problems'] == 0
-    assert '{{Нет источников|дата=2020-01-03}}' in wiki.edits[0][1]
-    assert '[[Special:Diff/3|2020-01-03]]' in wiki.edits[0][2]
-    assert any(e['code'] == 'rq_history_fallback' for e in json.loads(run['events']))
+    assert '{{Нет источников|дата=2020-01-02}}' in wiki.edits[0][1]
+    assert '[[Special:Diff/2|2020-01-02]]' in wiki.edits[0][2]
+    assert [e['revision'] for e in json.loads(run['events']) if e['code'] == 'history_hidden'] == [3]
 
 
 def test_rq_existing_nested_date_is_not_replaced_or_claimed_as_inserted():
