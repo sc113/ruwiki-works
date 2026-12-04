@@ -5,6 +5,7 @@ from collections import Counter
 import mwparserfromhell
 from mwparserfromhell.nodes import Template
 
+from ...wiki import WikiError
 from .history import normalize, template_occurrences
 
 
@@ -80,7 +81,16 @@ def update_rq(base, definitions, rq_definition, config, history, event):
             context = heading if scoped else None
             found = history.find([], context, rq_aliases=rq_definition["aliases"], rq_params=equivalent_params)
             source_kind = 'rq'
-            standalone = history.find(definition["aliases"], context, require_current=False)
+            try:
+                standalone = history.find(definition["aliases"], context, require_current=False)
+            except WikiError as exc:
+                if exc.code != "hidden-history" or not found:
+                    raise
+                # The optional earlier source is unknown, but the RQ date is verified.
+                standalone = None
+                event("rq_history_fallback",
+                      "Поиск более раннего шаблона ограничен скрытой версией. Использована подтверждённая дата RQ",
+                      parameter=value, section=heading, date=found["date"], revision=found["revision"])
             if standalone and (not found or standalone["date"] < found["date"]):
                 found = standalone
                 source_kind = 'standalone'

@@ -202,6 +202,34 @@ def test_rq_uses_earlier_standalone_history_and_deduplicates_synonyms():
     assert len(changes) == 1
 
 
+@pytest.mark.parametrize("hidden_revision", [1, 2])
+def test_rq_can_use_a_verified_parameter_date_if_only_standalone_history_is_hidden(
+        settings, store, hidden_revision):
+    settings.wiki_write = True
+    configure(store, RQ, search_mode=1)
+    wiki = MaintenanceWiki(['Старая версия', 'Текст без замечания', '== Ссылки ==\n{{Rq|sources}}'])
+    historical_text = wiki.historical_text
+
+    def read_history(title, revision):
+        if revision == hidden_revision:
+            raise WikiError("hidden-history")
+        return historical_text(title, revision)
+
+    wiki.historical_text = read_history
+    MaintenanceWorker(settings, store, RQ, wiki).execute(queued(store, RQ))
+    run = store.list_runs(processor=RQ)[0]
+    if hidden_revision == 2:
+        assert not wiki.edits
+        assert report(store, RQ)['problems'] == 1
+        assert any(e.get('error') == 'hidden-history' for e in json.loads(run['events']))
+        return
+    assert run['status'] == 'success'
+    assert report(store, RQ)['problems'] == 0
+    assert '{{Нет источников|дата=2020-01-03}}' in wiki.edits[0][1]
+    assert '[[Special:Diff/3|2020-01-03]]' in wiki.edits[0][2]
+    assert any(e['code'] == 'rq_history_fallback' for e in json.loads(run['events']))
+
+
 def test_rq_existing_nested_date_is_not_replaced_or_claimed_as_inserted():
     wiki = MaintenanceWiki(['Текст', '{{Rq|check|{{Факты|дата=2017-01-01}}|topic=X}}'])
     text, changes, _ = transform(wiki, RQ)
