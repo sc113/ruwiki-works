@@ -19,7 +19,7 @@ def fields(slug):
 
 def defaults(slug):
     result = dict(target_categories=list(CATEGORIES), target_templates=["Грубый перевод", "Плохой перевод"],
-                  autosave=True, debug_output=False, run_time="04:00")
+                  autosave=True, debug_output=False, run_time="03:00")
     if slug == "translations-talk":
         result["parse_talk_template"] = "Переведённая статья"
     return result

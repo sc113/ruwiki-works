@@ -92,7 +92,7 @@ def test_failed_selected_retry_keeps_override_until_the_next_daily_deadline(sett
     assert store.list_runs(processor=slug)[0]['status'] == 'failed'
     pending = store.queue(slug)
     assert len(pending) == 1 and pending[0]['kind'] == 'article'
-    clock = '04:00'
+    clock = '03:00'
     assert abs(pending[0]['due_at'] - next_daily_time(clock, time.time())) < 1
     assert store.checked_articles(slug) == before
 

@@ -29,7 +29,7 @@ TIMERS = {
     "after_edit": Timer("after_edit", "quiet_minutes", "После последней правки", "number", "мин", "quiet_minutes", 1, 1440),
     "month_end": Timer("month_end", "month_end_time", "Форматирование в конце месяца", "time", "МСК", "month_end_time"),
     "search": Timer("search", "search_minutes", "Поиск изменений", "number", "мин", 360, 1, 10080),
-    "weekly": Timer("weekly", "run_time", "Еженедельно", "time", "МСК", "05:00"),
+    "weekly": Timer("weekly", "run_time", "Еженедельно", "time", "МСК", "04:00"),
     "weekday": Timer("weekday", "weekday", "День недели", "select", "", 0, 0, 6),
 }
 

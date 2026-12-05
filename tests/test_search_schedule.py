@@ -2,10 +2,12 @@ import time
 from datetime import datetime
 
 from toolforge_app.execution import ready_jobs
+from toolforge_app.processors.daily_worker import DailyWorker
+from toolforge_app.processors.maintenance import TASK_SLUGS as MAINTENANCE
 from toolforge_app.processors.sections import TASK_SLUGS as SECTIONS
-from toolforge_app.processors.sections.service import SectionWorker, SectionMonitor
+from toolforge_app.processors.sections.service import SectionMonitor
 from toolforge_app.processors.translations import TASK_SLUGS as TRANSLATIONS
-from toolforge_app.processors.translations.service import TranslationWorker, TranslationMonitor
+from toolforge_app.processors.translations.service import TranslationMonitor
 from toolforge_app.schedules import get_schedule, save_schedule
 from toolforge_app.web import create_app
 from test_sections import SectionWiki
@@ -43,13 +45,14 @@ def test_regular_section_search_fetches_new_titles_despite_long_article_cache(se
     assert store.get_state(slug + ':inventory')['checked_at'] == 22600
 
 
-def test_four_oclock_actions_share_deadline_and_follow_website_order(settings, store):
-    now = datetime(2026, 10, 7, 3, 59, tzinfo=settings.zone).timestamp()
-    for slug in (*TRANSLATIONS, *SECTIONS):
-        worker = TranslationWorker if slug in TRANSLATIONS else SectionWorker
-        worker(settings, store, slug).schedule(now)
-    assert {job['due_at'] for job in store.queue(None)} == {now + 60}
-    assert [job['processor'] for job in ready_jobs(store, now + 61)] == [*TRANSLATIONS, *SECTIONS]
+def test_overnight_actions_follow_website_order_at_their_deadlines(settings, store):
+    now = datetime(2026, 10, 7, 2, 59, tzinfo=settings.zone).timestamp()
+    early = [*MAINTENANCE, *TRANSLATIONS, *SECTIONS]
+    for slug in [*early, 'categories-create']:
+        DailyWorker(settings, store, slug).schedule(now)
+    assert [job['processor'] for job in ready_jobs(store, now + 59)] == []
+    assert [job['processor'] for job in ready_jobs(store, now + 60)] == early
+    assert [job['processor'] for job in ready_jobs(store, now + 3660)] == [*early, 'categories-create']
 
 
 def test_search_timer_round_trips_through_shared_form_and_index(settings, store):

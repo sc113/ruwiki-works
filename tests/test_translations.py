@@ -240,7 +240,7 @@ def test_talk_change_prevents_save_and_temporary_skip_waits_until_next_daily_run
     assert not wiki.edits and not store.queue(TALK)
     assert store.list_runs(processor=TALK)[0]['status'] == 'success'
     assert report(store, TALK)['temporary'] == 1 and not store.checked_articles(TALK)
-    now = datetime(2026, 10, 6, 3, 59, tzinfo=settings.zone).timestamp()
+    now = datetime(2026, 10, 6, 2, 59, tzinfo=settings.zone).timestamp()
     worker.schedule(now)
     assert store.queue(TALK)[0]['due_at'] == now + 60
 
@@ -287,7 +287,7 @@ def test_translation_actions_are_serial_and_shared_schedule_is_editable(settings
     client = create_app(settings, store).test_client()
     set_session(client, 'admin')
     client.post('/admin/tasks/' + TALK + '/schedule', data={'csrf': 'csrf-test', 'run_time': '04:30'})
-    assert get_config(store, TALK)['run_time'] == '04:30' and get_config(store, CATS)['run_time'] == '04:00'
+    assert get_config(store, TALK)['run_time'] == '04:30' and get_config(store, CATS)['run_time'] == '03:00'
     values = form_data(TALK, autosave=False)
     values.pop('run_time')
     client.post('/admin/tasks/' + TALK + '/settings', data=values)
@@ -298,7 +298,7 @@ def test_translation_actions_are_serial_and_shared_schedule_is_editable(settings
 def test_pages_index_controls_parameters_and_previews(settings, store, slug):
     client = create_app(settings, store, admin_preview=True).test_client()
     public = client.get('/processors/translations?task=' + slug).get_data(as_text=True)
-    assert '04:00 МСК' in public and 'Параметры' in public and 'Лог' in public
+    assert '03:00 МСК' in public and 'Параметры' in public and 'Лог' in public
     assert 'name="autosave"' not in public
     assert '/tasks/' + slug in client.get('/').get_data(as_text=True)
     set_session(client, 'admin')

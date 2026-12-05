@@ -33,7 +33,7 @@ def defaults(slug):
     return dict(source_template=source, replacement_template=replacement,
                 ignored_templates=list(IGNORED_TEMPLATES), autosave=True, resume=True,
                 limit_articles=0, embeddedin_limit=0, redirects_cache_days=14, articles_cache_days=0,
-                debug_output=False, run_time='04:00')
+                debug_output=False, run_time='03:00')
 
 
 def get_config(store, slug):

@@ -311,14 +311,14 @@ def test_direction_settings_and_schedules_are_independent_and_controls_require_a
     set_session(client, None)
     for slug in TASK_SLUGS:
         public = client.get('/processors/sections?task=' + slug).get_data(as_text=True)
-        assert 'Пропущено' in public and '04:00 МСК' in public and 'name="autosave"' not in public
+        assert 'Пропущено' in public and '03:00 МСК' in public and 'name="autosave"' not in public
         assert client.post('/admin/tasks/' + slug + '/run', data={'csrf': 'csrf-test', 'mode': 'recheck'}).status_code == 403
     set_session(client, 'admin')
     response = client.post('/admin/tasks/' + FORWARD + '/settings', data=form_data(limit_articles=10, ignored_templates=['Основная статья']))
     assert response.status_code == 302 and get_config(store, FORWARD)['limit_articles'] == 10
     assert get_config(store, BACKWARD)['limit_articles'] == 0
     client.post('/admin/tasks/' + FORWARD + '/schedule', data={'csrf': 'csrf-test', 'run_time': '05:30'})
-    assert get_config(store, FORWARD)['run_time'] == '05:30' and get_config(store, BACKWARD)['run_time'] == '04:00'
+    assert get_config(store, FORWARD)['run_time'] == '05:30' and get_config(store, BACKWARD)['run_time'] == '03:00'
     html = client.get('/processors/sections?task=' + FORWARD).get_data(as_text=True)
     assert all('name="' + field[0] + '"' in html for field in fields(FORWARD))
     assert 'Обновить перенаправления' in html and 'value="recheck"' in html

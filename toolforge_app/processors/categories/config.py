@@ -9,7 +9,7 @@ from ...schedules import parse_clock
 def defaults(slug):
     return dict(source_page=SOURCE_PAGE, category_prefix='Википедия:', check_simple=True,
                 check_complex=True, start_year=2004, start_month=10, autosave=True,
-                limit_categories=0, run_time='05:00')
+                limit_categories=0, run_time='04:00')
 
 
 def fields(slug):

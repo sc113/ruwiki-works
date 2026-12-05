@@ -226,15 +226,15 @@ def test_public_reports_and_admin_controls(settings, store, category_wiki):
 
 
 def test_weekly_and_month_end_schedule_are_independent_and_editable(settings, store):
-    assert get_schedule(settings, store, CREATE)['run_time'] == '05:00'
-    assert defaults(CREATE)['run_time'] == '05:00'
-    assert get_schedule(settings, store, FORMAT) == dict(search_minutes=360, run_time='05:00', weekday=0, month_end_time='05:00')
+    assert get_schedule(settings, store, CREATE)['run_time'] == '04:00'
+    assert defaults(CREATE)['run_time'] == '04:00'
+    assert get_schedule(settings, store, FORMAT) == dict(search_minutes=360, run_time='04:00', weekday=0, month_end_time='04:00')
     now = datetime(2026, 10, 9, 12, tzinfo=settings.zone).timestamp()
     CategoryWorker(settings, store, FORMAT).schedule(now)
     jobs = store.queue(FORMAT)
     assert {job['kind'] for job in jobs} == {'weekly', 'month_end'}
     dates = {job['kind']: datetime.fromtimestamp(job['due_at'], settings.zone).strftime('%Y-%m-%d %H:%M') for job in jobs}
-    assert dates == {'weekly': '2026-10-12 05:00', 'month_end': '2026-10-31 05:00'}
+    assert dates == {'weekly': '2026-10-12 04:00', 'month_end': '2026-10-31 04:00'}
     with patch('toolforge_app.storage.time.time', return_value=now):
         save_schedule(settings, store, FORMAT, dict(run_time='06:00', weekday='2', month_end_time='07:00', search_minutes='360'), 'admin')
     assert get_schedule(settings, store, FORMAT)['weekday'] == 2
