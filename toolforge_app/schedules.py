@@ -30,7 +30,7 @@ TIMERS = {
     "month_end": Timer("month_end", "month_end_time", "Форматирование в конце месяца", "time", "МСК", "month_end_time"),
     "search": Timer("search", "search_minutes", "Поиск изменений", "number", "мин", 360, 1, 10080),
     "weekly": Timer("weekly", "run_time", "Еженедельно", "time", "МСК", "04:00"),
-    "monthly": Timer("monthly", "run_time", "Первого числа", "time", "МСК", "07:00"),
+    "monthly": Timer("monthly", "run_time", "Первого числа", "time", "МСК", "06:00"),
     "weekday": Timer("weekday", "weekday", "День недели", "select", "", 0, 0, 6),
 }
 

@@ -33,8 +33,8 @@ class ReportWiki:
 def test_monthly_deadline_and_editable_schedule(settings, store):
     moscow = settings.zone
     day = datetime(2026, 12, 31, 23, 59, tzinfo=moscow).timestamp()
-    december = datetime(2026, 12, 1, 7, tzinfo=moscow).timestamp()
-    january = datetime(2027, 1, 1, 7, tzinfo=moscow).timestamp()
+    december = datetime(2026, 12, 1, 6, tzinfo=moscow).timestamp()
+    january = datetime(2027, 1, 1, 6, tzinfo=moscow).timestamp()
     worker = UserscriptStatsWorker(settings, store)
     worker.schedule(day)
     worker.schedule(day)
@@ -43,11 +43,11 @@ def test_monthly_deadline_and_editable_schedule(settings, store):
     assert job['due_at'] == next_task_time(settings, store, TASK_SLUG, day) == january
     assert previous_task_time(settings, store, TASK_SLUG, day) == december
     assert previous_task_time(settings, store, TASK_SLUG, january) == january
-    assert get_schedule(settings, store, TASK_SLUG) == {'run_time': '07:00'}
+    assert get_schedule(settings, store, TASK_SLUG) == {'run_time': '06:00'}
     save_schedule(settings, store, TASK_SLUG, {'run_time': '08:30'}, 'admin')
     assert not store.queue(TASK_SLUG)
     worker.schedule(day)
-    assert store.queue(TASK_SLUG)[0]['due_at'] == january + 5400
+    assert store.queue(TASK_SLUG)[0]['due_at'] == datetime(2027, 1, 1, 8, 30, tzinfo=moscow).timestamp()
 
 
 @pytest.mark.parametrize(
@@ -102,7 +102,7 @@ def test_report_page_reuses_dashboard_controls_without_inventory(settings, store
     public = client.get(path).get_data(as_text=True)
     assert 'Статистика скриптов' in public
     assert 'Сводка использования' in public and '/details' in public
-    assert 'Первого числа' in public and '07:00 МСК' in public
+    assert 'Первого числа' in public and '06:00 МСК' in public
     assert 'Проверка категорий' not in public
     assert 'Автопубликация отчётов' not in public
     assert client.get(path + '?view=logs').status_code == 200
