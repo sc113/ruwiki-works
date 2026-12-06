@@ -17,7 +17,7 @@ def test_discussions_use_one_menu_entry_and_two_action_tabs(settings, store):
     assert [card['task'].slug for card in group['cards']] == ['obkat', 'projects']
     assert [card['display_title'] for card in group['cards']] == ['Категории', 'Проекты']
     all_tasks = [card['task'].slug for group in overview['groups'] for card in group['cards']]
-    assert len(all_tasks) == len(set(all_tasks)) == 11
+    assert len(all_tasks) == len(set(all_tasks)) == 12
     client = create_app(settings, store).test_client()
     home = client.get('/').get_data(as_text=True)
     section = home.split('aria-labelledby="group-discussions"', 1)[1].split('</section>', 1)[0]

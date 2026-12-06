@@ -12,7 +12,7 @@
 
 {% macro timeline(card, check_label='Проверка категорий') -%}
 <dl class="processing-dates">
-  <div><dt>{{ check_label }}</dt><dd>{{ card.last_search|localtime }}<span class="search-timing {{ 'search-online' if card.search_online }}">{{ card.search_status }}{% if card.next_search %} · {{ 'проверка ожидается' if card.next_search <= now else 'следующая в ' ~ (card.next_search|localtime).split(', ')[-1] }}{% endif %}</span>{% if card.task.slug in system_health.stale %}<span class="stale-data">Данные устарели</span>{% endif %}</dd></div>
+  {% if card.task.search_minutes is not none %}<div><dt>{{ check_label }}</dt><dd>{{ card.last_search|localtime }}<span class="search-timing {{ 'search-online' if card.search_online }}">{{ card.search_status }}{% if card.next_search %} · {{ 'проверка ожидается' if card.next_search <= now else 'следующая в ' ~ (card.next_search|localtime).split(', ')[-1] }}{% endif %}</span>{% if card.task.slug in system_health.stale %}<span class="stale-data">Данные устарели</span>{% endif %}</dd></div>{% endif %}
   <div><dt>Последняя обработка</dt><dd>{% if card.last_run %}<a href="{{ url_for('run_detail', run_id=card.last_run.id) }}">{{ (card.last_run.finished_at or card.last_run.started_at)|localtime }}</a>{% else %}<span class="muted-value">Не запускалась</span>{% endif %}</dd></div>
   <div><dt>Следующий запуск</dt><dd>{{ next_run(card) }}</dd></div>
 </dl>

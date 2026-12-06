@@ -15,7 +15,12 @@ from .projects import TASK_SLUGS as PROJECT_TASKS
 from .projects import config as project_config
 from .projects.inventory import report as project_report
 
-TASK_SLUGS = (*MAINTENANCE_TASKS, *TRANSLATION_TASKS, *SECTION_TASKS, *CATEGORY_TASKS, *PROJECT_TASKS)
+from .userscript_stats import TASK_SLUG as USERSCRIPT_STATS_TASK
+from .userscript_stats import config as userscript_stats_config
+from .userscript_stats.service import report as userscript_stats_report
+
+TASK_SLUGS = (*MAINTENANCE_TASKS, *TRANSLATION_TASKS, *SECTION_TASKS, *CATEGORY_TASKS,
+              *PROJECT_TASKS, USERSCRIPT_STATS_TASK)
 
 
 def config_module(slug):
@@ -29,6 +34,8 @@ def config_module(slug):
         return category_config
     if slug in PROJECT_TASKS:
         return project_config
+    if slug == USERSCRIPT_STATS_TASK:
+        return userscript_stats_config
     raise ValueError('Unknown daily action')
 
 
@@ -51,6 +58,8 @@ def form_value(config, key, kind):
 def report(store, slug, config=None):
     if slug in PROJECT_TASKS:
         return project_report(store, slug, config)
+    if slug == USERSCRIPT_STATS_TASK:
+        return userscript_stats_report(store, slug)
     provider = (maintenance_report if slug in MAINTENANCE_TASKS else section_report if slug in SECTION_TASKS
                 else category_report if slug in CATEGORY_TASKS else translation_report)
     from ..issues import annotate_report

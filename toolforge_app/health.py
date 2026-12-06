@@ -51,7 +51,7 @@ def system_status(settings, store, now=None):
             if store.get_state(prefix + suffix) and not (suffix == 'worker_error' and latest and latest['status'] in {'failed', 'interrupted'}):
                 alert(suffix + ':' + task.slug, label + ': ' + task.title,
                       'Подробности доступны в отчёте задачи и полном журнале.', target)
-        if control['mode'] == 'stopped':
+        if control['mode'] == 'stopped' or task.search_minutes is None:
             continue
         if task.slug == 'obkat':
             checked = store.get_state('last_poll', 0)
@@ -84,7 +84,7 @@ def system_status(settings, store, now=None):
 
     if not running and components['executor']['enabled']:
         for task in tasks:
-            if not {'daily', 'weekly'} & set(task.schedules) or controls[task.slug]['mode'] != 'active':
+            if not {'daily', 'weekly', 'monthly'} & set(task.schedules) or controls[task.slug]['mode'] != 'active':
                 continue
             baseline = max(store.get_state(task.slug + ':schedule_started_at', 0),
                            controls[task.slug].get('at') or 0,

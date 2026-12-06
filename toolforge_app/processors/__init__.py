@@ -18,6 +18,7 @@ PROCESSORS = (
     Processor("sections", "Шаблоны разделов", "Разделы", "Взаимная замена шаблонов по содержимому раздела", True),
     Processor("categories", "Категории обслуживания", "Категории", "Создание месячных категорий и проверка оформления", True),
     Processor("projects", "Обсуждение проектов", "Проекты", "Завершённые обсуждения, закрытые годы и оформление номинаций", True, "Проекты"),
+    Processor("userscript-stats", "Статистика скриптов", "Скрипты", "Использование личных скриптов рувики и global.js на Мете", True),
 )
 
 DISCUSSIONS = Processor("discussions", "Обсуждения и номинации", "Обсуждения",
@@ -51,7 +52,7 @@ class Task:
     schedules: tuple[str, ...] = ()
     daily_time: str = "03:00"
     month_end_time: str = "23:30"
-    search_minutes: int = 360
+    search_minutes: int | None = 360
 
 
 TASKS = (
@@ -66,6 +67,7 @@ TASKS = (
     Task("categories-create", "categories", "Создание категорий", "Создаёт непустые месячные категории по форматам из вики-таблицы.", True, ("daily",), "04:00"),
     Task("categories-format", "categories", "Проверка оформления", "Исправляет оформление новых категорий; в конце месяца проверяет все.", True, ("weekly", "month_end"), "04:00", "04:00"),
     Task("projects", "projects", "Зачёркивание и оформление", "Зачёркивает завершённые обсуждения проектов, выравнивает оформление и отмечает закрытые годы.", True, ("daily",), "06:00", search_minutes=720),
+    Task("userscript-stats", "userscript-stats", "Обновление двух отчётов", "Пересчитывает использование скриптов и обновляет сводку и разбивку по страницам.", True, ("monthly",), "07:00", search_minutes=None),
 )
 
 

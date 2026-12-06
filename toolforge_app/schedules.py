@@ -30,6 +30,7 @@ TIMERS = {
     "month_end": Timer("month_end", "month_end_time", "Форматирование в конце месяца", "time", "МСК", "month_end_time"),
     "search": Timer("search", "search_minutes", "Поиск изменений", "number", "мин", 360, 1, 10080),
     "weekly": Timer("weekly", "run_time", "Еженедельно", "time", "МСК", "04:00"),
+    "monthly": Timer("monthly", "run_time", "Первого числа", "time", "МСК", "07:00"),
     "weekday": Timer("weekday", "weekday", "День недели", "select", "", 0, 0, 6),
 }
 
@@ -38,7 +39,7 @@ def timer_definitions(slug):
     task = get_task(slug)
     if not task or not task.schedules:
         return []
-    definitions = [TIMERS['search']]
+    definitions = [TIMERS['search']] if task.search_minutes is not None else []
     for kind in task.schedules:
         if kind == 'weekly':
             definitions.append(TIMERS['weekday'])
@@ -149,6 +150,8 @@ def next_task_time(settings, store, slug, now):
         due.append(next_daily_time(schedule['run_time'], now))
     if 'weekly' in task.schedules:
         due.append(next_weekly_time(schedule['run_time'], schedule['weekday'], now))
+    if 'monthly' in task.schedules:
+        due.append(monthly_time(schedule['run_time'], now))
     if 'month_end' in task.schedules:
         due.append(next_month_end_time(schedule['month_end_time'], now))
     return min(due) if due else None
@@ -161,6 +164,8 @@ def previous_task_time(settings, store, slug, now):
         due.append(next_daily_time(schedule['run_time'], now) - 86400)
     if 'weekly' in task.schedules:
         due.append(next_weekly_time(schedule['run_time'], schedule['weekday'], now) - 7 * 86400)
+    if 'monthly' in task.schedules:
+        due.append(monthly_time(schedule['run_time'], now, previous=True))
     if 'month_end' in task.schedules:
         local = datetime.fromtimestamp(now, MOSCOW)
         year, number = local.year, local.month
@@ -170,6 +175,16 @@ def previous_task_time(settings, store, slug, now):
             candidate = month_end_deadline(f'{year}-{number:02d}', schedule['month_end_time'])
         due.append(candidate)
     return max(due) if due else None
+
+
+def monthly_time(value, now, zone=MOSCOW, *, previous=False):
+    hour, minute = map(int, value.split(':'))
+    candidate = datetime.fromtimestamp(now, zone).replace(day=1, hour=hour, minute=minute, second=0, microsecond=0)
+    if previous and candidate.timestamp() > now:
+        candidate = (candidate - timedelta(days=1)).replace(day=1)
+    elif not previous and candidate.timestamp() <= now:
+        candidate = (candidate + timedelta(days=31)).replace(day=1)
+    return candidate.timestamp()
 
 
 def month_end_deadline(month, value, zone=MOSCOW):

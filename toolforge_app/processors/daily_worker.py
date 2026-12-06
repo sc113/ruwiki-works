@@ -4,7 +4,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from ..execution import execution_slot, ready_jobs
-from ..schedules import get_schedule, next_daily_time, next_weekly_time, next_month_end_time
+from ..schedules import get_schedule, monthly_time, next_daily_time, next_weekly_time, next_month_end_time
 from . import get_task
 from ..wiki import WikiClient, error_message
 from ..runtime import execution_settings, job_enabled
@@ -59,6 +59,8 @@ class DailyWorker:
             deadlines['daily'] = next_daily_time(schedule['run_time'], now)
         if 'weekly' in kinds:
             deadlines['weekly'] = next_weekly_time(schedule['run_time'], schedule['weekday'], now)
+        if 'monthly' in kinds:
+            deadlines['monthly'] = monthly_time(schedule['run_time'], now)
         if 'month_end' in kinds:
             deadlines['month_end'] = next_month_end_time(schedule['month_end_time'], now)
         if deadlines.get('weekly') == deadlines.get('month_end') and 'weekly' in deadlines:

@@ -354,6 +354,15 @@ class WikiClient:
                 result[title] = dict(base=base, population=page.get('categoryinfo', {}).get('size', 0))
         return result
 
+    def edit_userscript_report(self, base, text, summary):
+        from .processors.userscript_stats import REPORT_PAGES
+
+        if base.title not in REPORT_PAGES:
+            raise WikiError("outside-scope")
+        if base.missing or not base.revision:
+            raise WikiError("missingtitle")
+        return self._save(base, text, summary, minor=False)
+
     def category_page(self, title):
         page = self.category_pages([title])[title]
         if page.get('error'):

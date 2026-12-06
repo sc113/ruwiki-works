@@ -39,7 +39,8 @@ from .recovery import RecoveryError, restart_available, restart_process
 
 KIND_LABELS = {"page": "После правки", "full": "Ручной запуск", "month_end": "Конец месяца",
                "import": "Локальный снимок", "bootstrap": "Первичная синхронизация", "daily": "По расписанию",
-               "recheck": "Проверка с нуля", "article": "Повтор статьи", "weekly": "Еженедельный запуск"}
+               "recheck": "Проверка с нуля", "article": "Повтор статьи", "weekly": "Еженедельный запуск",
+               "monthly": "Ежемесячный запуск"}
 
 
 def create_app(settings=None, store=None, *, admin_preview=False):
@@ -542,7 +543,7 @@ def create_app(settings=None, store=None, *, admin_preview=False):
                 abort(404)
             return render_template("planned.html", module=module, task=task, active=active,
                                    history=[], history_page=1, history_has_next=False)
-        if slug in {"maintenance", "translations", "sections", "categories"}:
+        if slug in {"maintenance", "translations", "sections", "categories", "userscript-stats"}:
             actions = [task for task in TASKS if task.processor == slug and task.enabled]
             task_slug = request.args.get("task", actions[0].slug)
             if task_slug not in {task.slug for task in actions}:
@@ -562,6 +563,8 @@ def create_app(settings=None, store=None, *, admin_preview=False):
             views = {'problems', 'pending', 'temporary', 'logs'}
             if slug in {'translations', 'sections'}:
                 views.add('skipped')
+            if slug == 'userscript-stats':
+                views.discard('temporary')
             if active not in views:
                 abort(404)
             result_items = report["pending_articles"] if active == "pending" else report["skipped_articles"] if active == "skipped" else report.get("temporary_articles", []) if active == "temporary" else report["manual"]
@@ -570,7 +573,8 @@ def create_app(settings=None, store=None, *, admin_preview=False):
             query = request.args.get('q', '').strip()[:255]
             config_fields = [dict(key=key, label=label, kind=kind, group=group, value=form_value(config, key, kind))
                              for key, label, kind, group in fields(task_slug)]
-            return render_template("daily.html", module=module, active=active, task=task_state["task"], actions=actions,
+            template = "userscript_stats.html" if slug == "userscript-stats" else "daily.html"
+            return render_template(template, module=module, active=active, task=task_state["task"], actions=actions,
                 task_state=task_state, control=task_state["control"], report=report, config=config,
                 config_fields=config_fields, history=history[:25], history_page=history_page,
                 history_has_next=len(history) > 25, items=items, query=query,
@@ -868,7 +872,7 @@ def create_app(settings=None, store=None, *, admin_preview=False):
     @app.route("/admin/tasks/<slug>/refresh", methods=["POST"], endpoint="task_refresh")
     @admin_required
     def maintenance_refresh(slug):
-        if slug not in TASK_SLUGS:
+        if slug not in TASK_SLUGS or get_task(slug).search_minutes is None:
             abort(404)
         mode = request.form.get("mode", "inventory")
         if (mode not in {"inventory", "sections", "redirects", "formats"}

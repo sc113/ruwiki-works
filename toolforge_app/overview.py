@@ -80,7 +80,7 @@ def build_overview(settings, store, now=None):
         if mode == 'active' and not running and not position and not service_enabled(store, 'executor'):
             labels['paused'] = 'Обработка выключена'
         last_search = report['latest_check'] if maintenance else store.get_state('last_poll')
-        search_enabled = monitor['enabled'] and mode != 'stopped'
+        search_enabled = task.search_minutes is not None and monitor['enabled'] and mode != 'stopped'
         search_online = search_enabled and monitor['online'] and not (
             store.get_state(prefix + 'monitor_error') if maintenance else store.get_state('worker_error'))
         search_status = ('Поиск остановлен' if mode == 'stopped' else 'Поиск выключен' if not monitor['enabled']

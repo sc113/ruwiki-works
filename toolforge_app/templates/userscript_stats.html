@@ -1,0 +1,42 @@
+{% extends 'base.html' %}
+{% from 'icons.html' import icon %}
+{% block title %}{{ module.title }} · {{ project_name }}{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div class="title-row"><span class="page-task-icon">{{ icon(module.slug) }}</span><h1>{{ module.title }}</h1></div>
+</div>
+<div class="live-processing" data-refresh-url="{{ url_for('task_status_fragment', slug=task.slug) }}">
+  {% include 'processing_daily.html' %}
+</div>
+{% if is_admin %}{% include 'parameters.html' %}{% endif %}
+
+<section id="reports" class="report-panel" aria-label="Результаты и отчёты">
+  <div class="panel-navigation">
+    <nav class="tabs" aria-label="Результаты и отчёты">
+      <a href="{{ url_for('processor', slug=module.slug, view='pending') }}#reports" {% if active == 'pending' %}class="active" aria-current="page"{% endif %}>Страницы отчёта</a>
+      {% if report.problems or active == 'problems' %}
+      <a href="{{ url_for('processor', slug=module.slug, view='problems') }}#reports" {% if active == 'problems' %}class="active" aria-current="page"{% endif %}>Проблемы <span>{{ report.problems }}</span></a>
+      {% endif %}
+      <a href="{{ url_for('processor', slug=module.slug, view='logs') }}#reports" {% if active == 'logs' %}class="active" aria-current="page"{% endif %}>{{ icon('history') }}Лог</a>
+    </nav>
+  </div>
+  {% if active == 'logs' %}
+    {% include 'history.html' %}
+  {% elif active == 'problems' %}
+    {% if items %}
+      <ul class="log-history">
+        {% for item in items %}<li>{{ icon('warning') }}<span>{{ item.reason }}</span></li>{% endfor %}
+      </ul>
+    {% else %}<div class="empty-message">Проблем нет</div>{% endif %}
+  {% else %}
+    <ul class="log-history">
+      {% for page in report.pages %}
+      <li><a href="{{ wiki_url(page) }}" target="_blank" rel="noopener">{{ 'Сводка использования' if loop.first else 'Разбивка по страницам подключения' }} ↗</a></li>
+      {% endfor %}
+      {% if report.last_collection %}
+      <li><a href="{{ url_for('run_detail', run_id=report.last_collection.run_id) }}">Последний сбор · {{ report.last_collection.at|localtime }}</a></li>
+      {% endif %}
+    </ul>
+  {% endif %}
+</section>
+{% endblock %}

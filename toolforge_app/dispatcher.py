@@ -11,13 +11,14 @@ from .processors.sections.service import SectionWorker, SectionMonitor
 from .processors.categories import TASK_SLUGS as CATEGORY_TASKS
 from .processors.categories.service import CategoryWorker, CategoryMonitor
 from .processors.projects.service import ProjectWorker, ProjectMonitor
+from .processors.userscript_stats.service import UserscriptStatsWorker
 from .health import system_status
 from .runtime import ObservationPaused, service_enabled
 from .execution import ready_jobs
 
 
 class Dispatcher:
-    def __init__(self, settings, store, *, obkat=None, maintenance=None, translations=None, sections=None, categories=None, projects=None):
+    def __init__(self, settings, store, *, obkat=None, maintenance=None, translations=None, sections=None, categories=None, projects=None, userscript_stats=None):
         self.settings, self.store = settings, store
         self.obkat = obkat or Worker(settings, store)
         self.maintenance = maintenance if maintenance is not None else [MaintenanceWorker(settings, store, slug) for slug in TASK_SLUGS]
@@ -25,6 +26,7 @@ class Dispatcher:
         self.sections = sections if sections is not None else [SectionWorker(settings, store, slug) for slug in SECTION_TASKS]
         self.categories = categories if categories is not None else [CategoryWorker(settings, store, slug) for slug in CATEGORY_TASKS]
         self.projects = projects if projects is not None else [ProjectWorker(settings, store)]
+        self.userscript_stats = userscript_stats if userscript_stats is not None else [UserscriptStatsWorker(settings, store)]
 
     def tick(self, now=None):
         now = time.time() if now is None else now
@@ -42,10 +44,12 @@ class Dispatcher:
             def heartbeat():
                 renew()
                 self.store.set_state('executor_heartbeat', time.time())
-            # Queue every daily action before beginning the first one.
-            for worker in [*self.maintenance, *self.translations, *self.sections, *self.categories, *self.projects]:
+            # Queue all scheduled actions before beginning the first one.
+            scheduled_workers = [*self.maintenance, *self.translations, *self.sections,
+                                 *self.categories, *self.projects, *self.userscript_stats]
+            for worker in scheduled_workers:
                 worker.schedule(now)
-            workers = [self.obkat, *self.maintenance, *self.translations, *self.sections, *self.categories, *self.projects]
+            workers = [self.obkat, *scheduled_workers]
             requested = self.store.pending_run_requests()
             manual_order = {job['processor']: index for index, job in reversed(list(enumerate(ready_jobs(self.store))))
                             if job['key'] in requested}
@@ -96,7 +100,7 @@ class Monitor:
                            + [TranslationWorker(settings, store, slug) for slug in TRANSLATION_TASKS]
                            + [SectionWorker(settings, store, slug) for slug in SECTION_TASKS]
                            + [CategoryWorker(settings, store, slug) for slug in CATEGORY_TASKS]
-                           + [ProjectWorker(settings, store)])
+                           + [ProjectWorker(settings, store), UserscriptStatsWorker(settings, store)])
 
     def tick(self):
         if not self.store.get_state('monitor_started_at'):
