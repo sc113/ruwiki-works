@@ -20,7 +20,7 @@ from .execution import ready_jobs
 class Dispatcher:
     def __init__(self, settings, store, *, obkat=None, maintenance=None, translations=None, sections=None, categories=None, projects=None, userscript_stats=None):
         self.settings, self.store = settings, store
-        self.obkat = obkat or Worker(settings, store)
+        self.obkat = obkat or Worker(settings, store, shared_monitor=True)
         self.maintenance = maintenance if maintenance is not None else [MaintenanceWorker(settings, store, slug) for slug in TASK_SLUGS]
         self.translations = translations if translations is not None else [TranslationWorker(settings, store, slug) for slug in TRANSLATION_TASKS]
         self.sections = sections if sections is not None else [SectionWorker(settings, store, slug) for slug in SECTION_TASKS]
@@ -90,7 +90,7 @@ class Dispatcher:
 class Monitor:
     def __init__(self, settings, store):
         self.settings, self.store = settings, store
-        self.obkat = Worker(settings, store)
+        self.obkat = Worker(settings, store, shared_monitor=True)
         self.inventory = InventoryMonitor(settings, store)
         self.translations = TranslationMonitor(settings, store)
         self.sections = SectionMonitor(settings, store)

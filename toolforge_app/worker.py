@@ -15,6 +15,7 @@ from .schedules import after_edit_due, get_schedule, month_end_deadline, search_
 from .run_statistics import report_changes, report_snapshot
 from .wiki import RUN_ERRORS, WikiClient, WikiError, bot_may_edit, error_message
 from .runtime import execution_settings, service_enabled, job_enabled
+from .changes import poll_changes
 
 
 class RunControlled(Exception):
@@ -23,10 +24,13 @@ class RunControlled(Exception):
 
 
 class Worker:
-    def __init__(self, settings, store, wiki=None):
+    def __init__(self, settings, store, wiki=None, *, shared_monitor=False):
         self.settings, self.store = settings, store
         self.base_settings = settings
         self.wiki = wiki or WikiClient(settings, store)
+        self.feed = WikiClient(settings, store) if shared_monitor else None
+        if self.feed:
+            self.feed.request_guard = lambda: self.renew()
         self.events = []
         self.completed_pages = []
         self.run_id = None
@@ -81,9 +85,9 @@ class Worker:
         self.reconcile(now)
         self.store.set_state("last_poll", now)
 
-    def reconcile(self, now):
-        titles = [page_title(m) for m in month_range(self.settings.start_month,
-                  datetime.fromtimestamp(now, self.settings.zone))]
+    def reconcile(self, now, changed=None):
+        titles = changed if changed is not None else [
+            page_title(m) for m in month_range(self.settings.start_month, datetime.fromtimestamp(now, self.settings.zone))]
         headers = {row["title"]: row for row in self.store.page_headers()}
         pending = {job["key"]: job for job in self.store.queue()}
         delay = get_schedule(self.settings, self.store, "obkat")["quiet_minutes"]
@@ -99,7 +103,8 @@ class Worker:
                     # have saved this revision while the API request was pending.
                     self.observe(revision.title, revision.revision, revision.edited_at, now,
                                  pending_jobs=pending, quiet_minutes=delay)
-        self.store.set_state("last_reconcile", now)
+        if changed is None:
+            self.store.set_state("last_reconcile", now)
 
     def schedule_month_end(self, now):
         local = datetime.fromtimestamp(now, self.settings.zone)
@@ -308,22 +313,33 @@ class Worker:
                 self.store.set_state("observer_heartbeat", time.time())
             self.renew = renew
             try:
-                if self.store.control()["mode"] == "stopped":
+                stopped = self.store.control()["mode"] == "stopped"
+                if stopped and not self.feed:
                     return True
                 retry = self.store.get_state("obkat:observer_retry") or {}
                 if now < retry.get("due_at", 0):
                     return False
                 checked = False
-                if now - self.store.get_state("last_poll", 0) >= search_interval(self.settings, self.store, 'obkat'):
+                interval = search_interval(self.settings, self.store, 'obkat')
+                if self.feed:
+                    status = self.store.get_state('changes:status', {})
+                    request_id = self.store.get_state('changes:request')
+                    if (now - status.get('through', 0) >= interval or request_id != status.get('request')
+                            or stopped != status.get('stopped') or retry):
+                        poll_changes(self, now, stopped, request_id)
+                        checked = True
+                elif now - self.store.get_state("last_poll", 0) >= interval:
                     self.poll(now)
                     checked = True
-                if now - self.store.get_state("last_reconcile", 0) >= 86400:
+                if not self.feed and now - self.store.get_state("last_reconcile", 0) >= 86400:
                     self.reconcile(now)
                     checked = True
-                self.retime_pages(now)
                 if checked or retry:
                     self.store.set_state("worker_error", None)
                     self.store.set_state("obkat:observer_retry", None)
+                if stopped:
+                    return True
+                self.retime_pages(now)
                 self.schedule_month_end(now)
                 return True
             except WikiError as exc:
@@ -356,7 +372,9 @@ class Worker:
             # A failed due poll blocks execution until connectivity is restored.
             manual = any(self.store.run_request(job_key=j['key']) for j in ready_jobs(self.store, now)
                          if j['processor'] == 'obkat')
-            if not manual and service_enabled(self.store, 'monitor') and not self.watch(now):
+            # Резервный опрос в исполнителе нужен только при остановке отдельного монитора.
+            observing = self.feed and now - self.store.get_state('monitor_heartbeat', 0) < 300
+            if not manual and not observing and service_enabled(self.store, 'monitor') and not self.watch(now):
                 return False
             if not service_enabled(self.store, 'executor') and not manual:
                 return True
