@@ -27,6 +27,7 @@ from .processors.logs import public_run
 from .console import ACTIVITY, console_data, run_history, run_metrics, grouped_queue
 from .execution import ready_jobs
 from .schedules import save_schedule
+from .changes import overview as changes_overview
 from .health import system_status, component_health
 from .connections import (ERRORS as CONNECTION_ERRORS, FIELDS as CONNECTION_FIELDS, RIGHTS,
                           connection_summary, effective_settings, probe_bot, probe_oauth,
@@ -299,8 +300,30 @@ def create_app(settings=None, store=None, *, admin_preview=False):
             bot_login=current.bot_login, rights=RIGHTS, database_kind=store.engine.dialect.name,
             overview=build_overview(settings, store), write_ceiling=settings.wiki_write,
             writes_allowed=writes_enabled(settings, store),
+            changes=changes_overview(settings, store),
             storage_usage=store.get_state('storage:maintenance', {}),
             storage_error=store.get_state('storage:maintenance_error'))
+
+    @app.post('/admin/changes')
+    @admin_required
+    def changes_control():
+        action = request.form.get('action')
+        if action == 'check':
+            if not service_enabled(store, 'monitor'):
+                abort(409, 'Сначала включите монитор.')
+            store.set_state('changes:request', secrets.token_hex(16))
+            flash('Запрошена проверка изменений. Расписание публикации карты сохранено.')
+        elif action == 'save':
+            try:
+                save_schedule(settings, store, 'obkat', {'search_minutes': request.form.get('search_minutes', '')},
+                              session['username'], partial=True)
+            except ValueError as exc:
+                flash(str(exc))
+            else:
+                flash('Интервал общего монитора сохранён.')
+        else:
+            abort(400)
+        return redirect(url_for('connections_page', _anchor='changes'))
 
     @app.route('/admin/services/<name>', methods=['POST'])
     @admin_required
@@ -332,6 +355,7 @@ def create_app(settings=None, store=None, *, admin_preview=False):
         if not full_logs():
             abort(403)
         return render_template('admin_status.html', overview=build_overview(settings, store),
+            changes=changes_overview(settings, store),
             database_kind=store.engine.dialect.name, write_ceiling=settings.wiki_write,
             writes_allowed=writes_enabled(settings, store))
 

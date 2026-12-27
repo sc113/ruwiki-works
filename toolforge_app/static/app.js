@@ -3,6 +3,7 @@ document.querySelectorAll(".filters select").forEach((select) => {
 });
 let submittingCommand = false;
 document.addEventListener('input', (event) => {
+  if (event.target.closest('.changes-interval')) event.target.form.dataset.editing = 'true';
   if (event.target.closest('.schedule-form')) event.target.closest('.live-processing').dataset.editing = 'true';
 });
 document.addEventListener("submit", (event) => {
@@ -11,7 +12,7 @@ document.addEventListener("submit", (event) => {
     submittingCommand = true;
     const button = form.querySelector('button');
     button.disabled = true;
-    button.textContent = 'Проверяем подключение…';
+    button.textContent = form.closest('#changes') ? 'Отправка…' : 'Проверяем подключение…';
     return;
   }
   if (!form.closest(".admin-panel, .task-controls, .schedule-form, .article-retry, .notification-form, .bulk-launch")) return;
@@ -36,7 +37,12 @@ if (adminSystemPanel) {
     refreshing = true;
     try {
       const response = await fetch(adminSystemPanel.dataset.refreshUrl, {cache: 'no-store'});
-      if (response.ok) adminSystemPanel.innerHTML = await response.text();
+      if (response.ok) {
+        const html = await response.text();
+        if (!adminSystemPanel.contains(document.activeElement) && !adminSystemPanel.querySelector('.changes-interval[data-editing]')) {
+          adminSystemPanel.innerHTML = html;
+        }
+      }
     } catch { /* Preserve the last confirmed state. */ }
     finally { refreshing = false; }
   }, 5000);

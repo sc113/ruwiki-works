@@ -1,6 +1,9 @@
 import time
 from unittest.mock import Mock
 
+from toolforge_app.health import system_status
+from toolforge_app.schedules import get_schedule
+from toolforge_app.web import create_app
 from toolforge_app.wiki import Revision, WikiError
 from toolforge_app.worker import Worker
 
@@ -110,3 +113,49 @@ def test_pausing_obkat_keeps_map_and_resuming_reconciles(settings, store, wiki):
     assert worker.watch(now + 5)
     assert store.get_state('last_reconcile') == now + 5
     assert store.queue()[0]['title'] == wiki.title
+
+
+def test_monitor_admin_and_manual_check(settings, store, wiki):
+    client = create_app(settings, store).test_client()
+    url = '/admin/changes'
+    assert client.post(url, data={'action': 'check'}).status_code in (400, 403)
+    with client.session_transaction() as session:
+        session.update(username='admin', csrf='valid')
+    assert client.post(url, data={'action': 'check'}).status_code in (400, 403)
+    form = {'csrf': 'valid', 'action': 'save'}
+    assert client.post(url, data=dict(form, search_minutes='9')).status_code == 302
+    assert client.post(url, data=dict(form, search_minutes='0')).status_code == 302
+    schedule = get_schedule(settings, store, 'obkat')
+    assert schedule['search_minutes'] == 9 and schedule['quiet_minutes'] == 15
+    assert client.post(url, data=dict(form, action='check')).status_code == 302
+    assert store.get_state('changes:request')
+    now = time.time()
+    worker = observer(settings, store, wiki, now)
+    worker.feed.request.return_value = response()
+    assert worker.watch(now)
+    worker.feed.request.assert_called_once()
+    assert store.get_state('changes:status')['request'] == store.get_state('changes:request')
+    for path in ('/admin', '/admin/status-fragment'):
+        html = client.get(path).get_data(as_text=True)
+        assert 'Общий монитор изменений' in html and '09:00 МСК' in html
+    assert not store.get_state('rulesmap:status')
+
+
+def test_map_alert_and_monitor_switch(settings, store):
+    now = time.time()
+    def active_alert():
+        system_status(settings, store, now=now)
+        return any(row['active_key'] == 'rulesmap:update' for row in store.list_notifications())
+    store.set_state('rulesmap:status', dict(stage='error'))
+    assert active_alert()
+    store.set_state('rulesmap:status', dict(stage='ok', last_ok=now))
+    assert not active_alert()
+    store.set_state('rulesmap:status', dict(stage='ok', last_ok=now - 27 * 3600))
+    assert active_alert()
+    store.set_state('service:monitor', dict(enabled=False))
+    assert not active_alert()
+    client = create_app(settings, store).test_client()
+    with client.session_transaction() as session:
+        session.update(username='admin', csrf='valid')
+    assert client.post('/admin/changes', data=dict(csrf='valid', action='check')).status_code == 409
+    assert not store.get_state('changes:request')
