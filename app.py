@@ -1,3 +1,3 @@
-from toolforge_app.web import create_app
+from toolforge_app.portal import create_app
 
 app = create_app()

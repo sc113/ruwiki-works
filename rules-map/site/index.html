@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Карта правил — Русская Википедия</title>
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="vendor/d3.min.js"></script>
+  <script defer src="data/pages.js"></script>
+  <script defer src="map.js"></script>
+  <script defer src="selection.js"></script>
+  <script defer src="exclusions.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="#" aria-label="Карта правил, на главную">
+      <img src="mark.svg" alt="" width="42" height="42">
+      <span><strong>Карта правил</strong><small>Русская Википедия</small></span>
+    </a>
+    <nav id="arrange" class="segmented" aria-label="Группировка">
+      <button data-by="topic">По темам</button>
+      <button data-by="kind">По типам</button>
+      <button data-by="status">По статусу</button>
+      <button data-by="created">По дате создания</button>
+      <button data-by="modified" title="По последней правке без ботов">По дате изменения</button>
+    </nav>
+    <nav id="views" class="segmented" aria-label="Представление">
+      <button data-view="map"><svg viewBox="0 0 20 20"><path d="m2 4 5-2 6 2 5-2v14l-5 2-6-2-5 2zM7 2v14m6-12v14"/></svg>Карта</button>
+      <button data-view="list"><svg viewBox="0 0 20 20"><path d="M6 4h12M6 10h12M6 16h12M2 4h1M2 10h1M2 16h1"/></svg>Список</button>
+      <button data-view="stats"><svg viewBox="0 0 20 20"><path d="M3 17V9h3v8zm6 0V3h3v14zm6 0v-6h3v6z"/></svg>Сводка</button>
+    </nav>
+    <button id="info" title="О карте и отборе страниц" aria-label="О карте и отборе страниц">?</button>
+  </header>
+  <section id="filters" aria-label="Фильтры">
+    <label class="find">Поиск
+      <span><svg viewBox="0 0 20 20"><circle cx="8" cy="8" r="6"/><path d="m12 12 6 6"/></svg>
+        <input id="q" type="search" placeholder="Название, отрывок или ВП:НТЗ" autocomplete="off"></span>
+    </label>
+    <label>Тема<select id="topic"><option value="">Все темы</option></select></label>
+    <label>Тип страницы<select id="kind"><option value="">Все типы</option></select></label>
+    <label>Статус<select id="status"><option value="">Все статусы</option></select></label>
+    <label class="year-filter" hidden><span id="yearLabel">Год создания</span><select id="year"><option value="">Все годы</option></select></label>
+    <label title="Последняя правка без действующих и бывших ботов русской Википедии"><span class="age-label">Правка без ботов</span><select id="age">
+      <option value="">За всё время</option><option value="recent">За последний год</option>
+      <option value="3">Более 3 лет назад</option><option value="5">Более 5 лет назад</option>
+      <option value="10">Более 10 лет назад</option>
+      <option value="15">Более 15 лет назад</option>
+    </select></label>
+    <div class="filter-options">
+      <button id="clear" class="text-btn" hidden>Сбросить</button>
+      <output id="count" aria-live="polite"></output>
+      <div class="exclusion">
+        <label class="hide-option">
+          <input id="hideOld" type="checkbox" aria-describedby="inactiveHint">Скрыть неактуальные
+        </label>
+        <div id="inactiveHint" role="tooltip">
+          <span><i class="ring outdated"></i>Устарело, нужно обновить</span>
+          <span><i class="ring closed"></i>Отменено, историческая, отклонено</span>
+        </div>
+        <label class="hide-option" title="Скрыть только подстраницы, у которых есть родительская страница на карте">
+          <input id="hideSubpages" type="checkbox">Скрыть подстраницы
+        </label>
+      </div>
+    </div>
+  </section>
+  <main>
+    <section id="mapView" aria-label="Карта">
+      <div id="canvas">
+        <svg id="map" role="img" aria-label="Группы страниц. Для навигации с клавиатуры доступен список."></svg>
+        <div id="notes" hidden></div>
+        <div class="zoom">
+          <button id="plus" aria-label="Приблизить" title="Приблизить">+</button>
+          <button id="minus" aria-label="Отдалить" title="Отдалить">−</button>
+          <button id="reset" aria-label="Вся карта" title="Вся карта"><svg viewBox="0 0 20 20"><path d="M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4"/></svg></button>
+          <button id="showPanel" hidden aria-controls="panel" aria-label="Показать панель" title="Показать панель"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M12 3v14M8 8l-2 2 2 2"/></svg></button>
+        </div>
+        <div id="hint">Приблизьте карту, чтобы увидеть названия</div>
+        <div id="legend">
+          <span><i class="pair"></i> Больше ссылок</span>
+          <span id="legendOutdated"><i class="ring outdated"></i> Устарело, нужно обновить</span>
+          <span id="legendClosed"><i class="ring closed"></i> Отклонено, историческая, отменено</span>
+          <span><i class="ring pending"></i> В разработке, обсуждается</span>
+        </div>
+        <div id="tooltip" role="tooltip" hidden></div>
+        <div id="empty" hidden>Нет подходящих страниц<br><button class="text-btn" data-clear>Сбросить фильтры</button></div>
+      </div>
+      <aside id="panel" tabindex="-1" aria-label="Панель карты" aria-live="polite"><p>Загрузка карты…</p></aside>
+    </section>
+    <section id="sheet" hidden></section>
+  </main>
+  <footer>
+    <span>Снимок от <time id="date"></time></span>
+    <button class="text-btn" data-info>Об отборе<span class="footer-extra"> страниц</span></button>
+    <button class="text-btn" data-exclusions aria-haspopup="dialog">Исключения</button>
+    <span class="credit">По мотивам <a href="https://wishmap.toolforge.org/" target="_blank" rel="noopener">Wish Map</a></span>
+  </footer>
+  <dialog id="about">
+    <form method="dialog"><button aria-label="Закрыть">×</button></form>
+    <h2>О карте</h2>
+    <p id="method"></p>
+    <div id="excluded"></div>
+    <p><button class="text-btn" data-exclusions aria-haspopup="dialog">Открыть список исключённых страниц →</button></p>
+    <p>В каждой большой ветке сохранена основная страница, если она сама прошла отбор. Для правил, руководств, проектов и тематических соглашений сделано исключение из ограничения на подстраницы.</p>
+    <p>В пространстве «Проект» отобраны страницы из <a href="https://ru.wikipedia.org/wiki/Категория:Википедия:Соглашения_тематических_разделов" target="_blank" rel="noopener">категории тематических соглашений</a> или с <a href="https://ru.wikipedia.org/wiki/Шаблон:Соглашение_проекта" target="_blank" rel="noopener">шаблоном «Соглашение проекта»</a>. Фильтр «Все тематические соглашения» объединяет их с соглашениями пространства «Википедия» независимо от основного типа документа.</p>
+    <h3>Как читать карту</h3>
+    <p>Точка обозначает страницу. Чем больше страниц в выборке ссылаются на неё в викитексте, тем она крупнее. При подсчёте учитываются короткие перенаправления. Щелчок по названию группы приближает её. Колесо мыши и кнопки меняют масштаб. Карту можно перетаскивать.</p>
+    <p>Нажмите Esc или щёлкните по пустому месту карты, чтобы вернуться на уровень выше. В обзоре это свернёт панель. Чтобы открыть её снова, выберите точку, название группы или кнопку «Показать панель» под регуляторами масштаба.</p>
+    <p>Темы определены автоматически по названию, категориям, тексту и ссылкам. У каждой страницы одна основная тема. Похожие документы найдены по общим словам, категориям и ссылкам.</p>
+    <p>На карте по темам подстраницы расположены рядом с основной страницей. При приближении видны тонкие линии между ними. Кнопка «Показать ветку» в карточке приближает всю ветку. В больших ветках наведите на точку или название в списке, чтобы увидеть связь с родительской страницей. Пунктир обозначает похожие страницы.</p>
+    <p>В «Навигацию» вынесены страницы значений с соответствующим шаблоном, например ВП:НИ. Их можно скрыть в фильтре «Тема». Они не участвуют в расчёте сходства и числа ссылок. В их карточках показаны прямые переходы к документам на карте.</p>
+    <p>При смене группировки точки перемещаются, а при поиске и фильтрации неподходящие страницы бледнеют, сохраняя свои места. В списке можно раскрыть отдельные подтемы.</p>
+    <p>В режимах «По дате создания» и «По дате изменения» страницы собраны по годам, внутри каждого года — по месяцам. Дата создания соответствует первой сохранившейся правке. Все даты указаны по UTC.</p>
+    <p>Дата изменения и фильтр давности пропускают все правки действующих и бывших ботов русской Википедии, в том числе до выдачи и после снятия флага. Список составляется по группе ботов и журналу прав. Правки четырёх участников с временным флагом учитываются. Это Wind, Alex Smotrov, Martin Urbanec и Martin Urbanec (WMF).</p>
+    <p>Правки оформления тоже учитываются. Страницы, которые правили только боты, показаны отдельно и не попадают в интервалы давности. Текст и статус всегда берутся из последней версии снимка.</p>
+    <p>Флажок «Скрыть неактуальные» убирает с карты все красные и чёрные кольца. Страницы со статусами «Устарело», «Нужно обновить», «Отменено», «Историческая» и «Отклонено» также исчезают из поиска, похожих страниц, списка, сводки и CSV. Чтобы вернуть их, снимите флажок.</p>
+    <p>«Скрыть подстраницы» убирает только страницы, у которых на карте есть родительская страница. Самостоятельные документы с косой чертой в названии и соглашения без основной страницы проекта остаются видимыми.</p>
+    <p>Статус берётся из категорий и шаблонов рувики. Красное кольцо отмечает устаревшие материалы и страницы с шаблоном «Обновить», в том числе в отдельных разделах. Чёрное кольцо означает отклонённый проект, историческую страницу или отменённое правило. Зелёное обозначает разработку или обсуждение. Отсутствие отметки ничего не говорит об актуальности.</p>
+    <p>Тексты в карточках — сокращённые фрагменты страниц русской Википедии. Указанная версия и история правок ведут к тексту и его авторам. Лицензия <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.ru" target="_blank" rel="noopener">CC BY-SA 4.0</a>.</p>
+    <p>В основе карты лежит <a href="https://gitlab.wikimedia.org/dreamyshade/wishmap" target="_blank" rel="noopener">Wish Map</a> Бритты Густафсон (MIT). Визуализация построена на D3.</p>
+  </dialog>
+  <dialog id="excludedDialog" aria-labelledby="excludedTitle">
+    <div class="excluded-head">
+      <form method="dialog"><button aria-label="Закрыть">×</button></form>
+      <h2 id="excludedTitle">Исключённые страницы</h2>
+      <p>Для карты собираются все страницы пространства <b>«Википедия»</b> без перенаправлений.
+        Из пространства <b>«Проект»</b> берутся только страницы из категории
+        <a href="https://ru.wikipedia.org/wiki/Категория:Википедия:Соглашения_тематических_разделов" target="_blank" rel="noopener">«Соглашения тематических разделов»</a>
+        или с шаблоном <a href="https://ru.wikipedia.org/wiki/Шаблон:Соглашение_проекта" target="_blank" rel="noopener">«Соглашение проекта»</a>.</p>
+      <p>Раскройте серию с метками <span class="variable">{год}</span> и
+        <span class="variable">{месяц}</span>, чтобы увидеть точные названия.</p>
+      <div class="excluded-search">
+        <input type="search" id="excludedQuery" aria-label="Поиск по исключённым страницам"
+               placeholder="Название или часть пути, например Пресса о Википедии" autocomplete="off" autofocus>
+        <output id="excludedCount" aria-live="polite"></output>
+      </div>
+    </div>
+    <div id="excludedTree"></div>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,55 @@
+<svg viewBox="0 0 400 280" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="plane" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#b6faff"/><stop offset=".21" stop-color="#5abcff"/><stop offset=".58" stop-color="#287dff"/><stop offset="1" stop-color="#143bbc"/>
+    </linearGradient>
+    <linearGradient id="edge">
+      <stop stop-color="#1643b4"/><stop offset=".42" stop-color="#4f9cff"/><stop offset=".5" stop-color="#8fdaff"/><stop offset=".55" stop-color="#276ada"/><stop offset="1" stop-color="#112675"/>
+    </linearGradient>
+    <linearGradient id="shine">
+      <stop stop-color="#258cff"/><stop offset=".5" stop-color="#8bffff"/><stop offset="1" stop-color="#42d4ff"/>
+    </linearGradient>
+    <filter id="aura" x="-60%" y="-70%" width="220%" height="240%"><feGaussianBlur stdDeviation="5"/></filter>
+    <g id="layer" stroke-linejoin="round">
+      <path d="M92 0v15q0 5 7 9l88 46q13 7 26 0l88-46q7-4 7-9V0" fill="url(#edge)" stroke="#59b9ff"/>
+      <path d="M99-8l88-45q13-7 26 0l88 45q14 8 0 16l-88 46q-13 7-26 0L99 8q-14-8 0-16Z" fill="url(#plane)" stroke="#a2f5ff" stroke-width="1.7"/>
+      <path d="M97 7l90 47q13 7 26 0l88-46" stroke="#dcffff" stroke-width="2"/>
+      <path d="m108 19 24 13m7 4 5 2" stroke="#8affff" stroke-width="3" stroke-linecap="round"/>
+      <path d="m270 33 2-1m6-3 2-1m6-3 2-1" stroke="#68f7ff" stroke-width="3.5" stroke-linecap="round"/>
+    </g>
+    <g id="separator">
+      <path d="M108-3l92-46 92 46v13l-92 49-92-49Z" fill="#062781"/>
+      <path d="m106 6 94 49 94-49" stroke="url(#shine)" stroke-width="5"/>
+      <path d="m104 6 96 49 96-49" stroke="#33edff" stroke-width="12" filter="url(#aura)"/>
+    </g>
+    <g id="traces" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.3">
+      <path d="M-1 35h34l34 34h35l40 40M-1 75h25l39 39h42l34 34M-1 148h47l31-31M-1 178h50l28-28h39M-1 233l54-54h55l46-46M-1 251l53-53h46l21-21h40M85 249l17-17h39l30-30M-1 95h23l19 19"/>
+      <circle cx="33" cy="35" r="3"/><circle cx="41" cy="114" r="3"/><circle cx="46" cy="148" r="3"/><circle cx="77" cy="150" r="3"/><circle cx="98" cy="198" r="3"/><circle cx="85" cy="249" r="3"/>
+    </g>
+  </defs>
+  <g stroke="#75cfff" opacity=".38">
+    <use href="#traces"/><use href="#traces" transform="translate(400 -10) scale(-1 1)"/>
+    <circle cx="200" cy="140" r="114" stroke-dasharray="1 9" stroke-width="2"/>
+    <path d="M57 15v20l40 40m207 135 22 22h19l39 39M212 8v17m-73 3 35 35h62l38-38V0"/>
+  </g>
+  <g class="signals" stroke="#a9faff" stroke-width="1.9" stroke-linecap="round" stroke-dasharray="17 242">
+    <path d="M-1 251l53-53h46l21-21h40M-1 75h25l39 39h42l34 34M401 65h-25l-39 39h-42l-34 34M401 223l-54-54h-55l-46-46"/>
+  </g>
+  <g fill="#c6faff">
+    <circle cx="66" cy="69" r="2"/><circle cx="326" cy="140" r="3"/><circle cx="103" cy="232" r="2"/><circle cx="288" cy="42" r="2"/><path d="M90 73l2 7 7 2-7 2-2 7-2-7-7-2 7-2zm213 109 1.6 6.4 6.4 1.6-6.4 1.6-1.6 6.4-1.6-6.4-6.4-1.6 6.4-1.6z"/>
+  </g>
+  <ellipse cx="200" cy="219" rx="72" ry="15" fill="#041458" opacity=".56" filter="url(#aura)"/>
+  <g class="stack">
+    <use href="#layer" y="165"/>
+    <use href="#separator" y="151"/>
+    <use href="#layer" y="132"/>
+    <use href="#separator" y="118"/>
+    <use href="#layer" y="99"/>
+    <path d="m116 99 84-43 84 43-84 44Z" fill="#2162dd" opacity=".46" stroke="#bcefff" stroke-width="1.4"/>
+    <g stroke="white" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+      <path id="prompt" d="m186 81 2 22-34 2"/>
+      <path class="cursor" d="m198 118 36-19"/>
+      <use href="#prompt" stroke="#81faff" filter="url(#aura)"/>
+    </g>
+  </g>
+</svg>

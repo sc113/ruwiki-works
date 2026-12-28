@@ -1,0 +1,9 @@
+.cache/
+.work/
+__pycache__/
+.ruff_cache/
+.venv/
+AGENTS.local.md
+
+/site/data/
+/Карта правил*.html

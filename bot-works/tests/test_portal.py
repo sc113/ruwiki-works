@@ -1,0 +1,135 @@
+import gzip
+import json
+from unittest.mock import patch
+
+import mwoauth
+import pytest
+
+from toolforge_app.portal import create_app
+from toolforge_app.rules_map import SELECTION
+
+
+def publish(path, title="Проверка"):
+    data = {"pages": [{"ns": 4, "title": title, "id": 1}, {"ns": 104, "title": "Проект:Б", "id": 2}],
+            "exclusionIndex": {"Архивы": [{"root": "Википедия:А", "tails": ["/Архив"], "ids": [3]}]}}
+    path.write_bytes(gzip.compress(("window.RULESMAP=" + json.dumps(data)).encode()))
+
+
+@pytest.fixture
+def live(tmp_path, monkeypatch):
+    monkeypatch.setenv("TOOL_DATA_DIR", str(tmp_path))
+    folder = tmp_path / "rulesmap/live"
+    folder.mkdir(parents=True)
+    path = folder / "index.html.gz"
+    publish(path)
+    return path
+
+
+@pytest.fixture
+def client(settings, store, live):
+    return create_app(settings, store).test_client()
+
+
+def test_catalog_and_bot_navigation(client):
+    html = client.get("/").text
+    for url in ("/bot-works", "/rules-map", "/login"):
+        assert f'href="{url}"' in html
+    for name in ("GitHub", "Solidest", "Toolforge"):
+        assert name in html
+    for url in ("/bot-works", "/bot-works/", "/bot-works/processors/maintenance",
+                "/bot-works/tasks/overview-fragment", "/bot-works/static/app.js", "/healthz"):
+        assert client.get(url).status_code == 200
+    bot = client.get("/bot-works").text
+    assert 'href="/login"' not in bot and 'href="/bot-works/login"' not in bot
+    assert 'href="/bot-works/processors/' in bot and 'href="/bot-works/static/' in bot
+    assert 'href="/rules-map/login"' not in client.get("/rules-map").text
+    assert html.count('class="tile ') == 2
+
+
+@pytest.mark.parametrize("old,new", [
+    ("/rulesmap", "/rules-map"), ("/rulesmap/", "/rules-map/"),
+    ("/rulesmap/admin", "/rules-map/admin"), ("/rulesmap/api/selection", "/rules-map/api/selection"),
+    ("/reports/obkat.csv?run=one", "/bot-works/reports/obkat.csv?run=one"),
+    ("/processors/maintenance?task=a&view=b", "/bot-works/processors/maintenance?task=a&view=b"),
+    ("/admin", "/bot-works/admin"), ("/runs/a/log.txt", "/bot-works/runs/a/log.txt"),
+])
+def test_old_urls(client, old, new):
+    response = client.get(old)
+    assert response.status_code == 308 and response.location == new
+
+
+@pytest.mark.parametrize("path,target", [
+    ("/login?next=//example.org", "/"), ("/bot-works/login", "/bot-works"),
+    ("/rules-map/login", "/rules-map"), ("/rulesmap/admin", "/rules-map"),
+    ("/bot-works/admin", "/bot-works/admin"),
+])
+def test_owner_session(client, settings, path, target):
+    token = mwoauth.RequestToken("request", "secret")
+    with patch("mwoauth.initiate", return_value=("https://meta.wikimedia.org/auth", token)) as initiate:
+        response = client.get(path)
+        while response.location.startswith("/"):
+            response = client.get(response.location)
+        assert response.location == "https://meta.wikimedia.org/auth"
+        assert initiate.call_args.kwargs["callback"] == settings.public_url + "/oauth/callback"
+    with patch("mwoauth.complete"), patch("mwoauth.identify", return_value={"username": "admin"}):
+        assert client.get("/oauth/callback?oauth_token=request&oauth_verifier=ok").location == target
+    assert client.get("/bot-works/admin").status_code == 200
+    assert client.get("/rules-map/login").location == "/rules-map"
+    assert client.get("/rules-map/admin").location == "/rules-map"
+    assert "Выйти" in client.get("/").text
+    info = client.get("/rules-map/api/selection").json
+    assert info["admin"]
+    assert client.post("/logout").status_code == 400
+    assert client.post("/logout", data={"csrf": info["csrf"]}).location == "/"
+    assert client.get("/rules-map/api/selection").json == {"admin": False}
+    assert client.get("/bot-works/admin").location == "/bot-works/login"
+
+
+def test_map_cache_and_safe_snapshot(client, live):
+    first = client.get("/rules-map")
+    assert client.get("/rules-map/", headers={"If-None-Match": first.headers["ETag"]}).status_code == 304
+    publish(live, "</script><script>alert(1)</script>")
+    second = client.get("/rules-map", headers={"If-None-Match": first.headers["ETag"]})
+    assert second.status_code == 200 and "<script>alert(1)" not in second.text
+    live.write_bytes(b"partial")
+    packed = client.get("/rules-map", headers={"Accept-Encoding": "gzip"})
+    assert gzip.decompress(packed.data) == second.data and packed.headers["ETag"] != second.headers["ETag"]
+    assert client.head("/rules-map").data == b""
+    assert client.post("/rules-map").status_code in (400, 405)
+
+
+def test_selection_requires_owner_csrf_and_current_title(client, store):
+    api = "/rules-map/api/selection"
+    for username, preview in [(None, False), ("other", False), ("admin", True)]:
+        with client.session_transaction() as state:
+            state.update(username=username, admin_preview=preview, csrf="token")
+        assert client.get(api).json == {"admin": False}
+        assert client.post(api, data={"csrf": "token"}).status_code == 403
+    with client.session_transaction() as state:
+        state.clear()
+        state["username"] = "admin"
+    token = client.get(api).json["csrf"]
+    assert client.post(api).status_code == 400
+    assert client.post(api, data={"csrf": "★"}).status_code == 400
+
+    def post(page, title, mode):
+        return client.post(api, data=dict(page=page, title=title, mode=mode, csrf=token))
+
+    assert post(0, "title", "auto").status_code == 400
+    assert post(1, "Википедия:Проверка", "delete").status_code == 400
+    assert post(1, "Википедия:Другая", "exclude").status_code == 409
+    assert post(4, "Википедия:Другая", "auto").status_code == 409
+    assert store.get_state(SELECTION) is None
+    for page, title, mode in [(1, "Википедия:Проверка", "exclude"), (2, "Проект:Б", "auto"),
+                              (3, "Википедия:А/Архив", "include")]:
+        assert post(page, title, mode).json == dict(page=page, mode=mode)
+    assert store.get_state(SELECTION) == {"1": "exclude", "2": "auto", "3": "include"}
+
+
+def test_bot_schedule_redirect_has_one_prefix(client):
+    with client.session_transaction() as state:
+        state.update(username="admin", csrf="token")
+    result = client.post("/bot-works/admin/tasks/obkat/schedule", data={
+        "csrf": "token", "quiet_minutes": "15", "month_end_time": "23:30",
+    })
+    assert result.location == "/bot-works/processors/discussions?task=obkat"

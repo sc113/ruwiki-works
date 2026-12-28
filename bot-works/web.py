@@ -1,6 +1,5 @@
 import csv
 import difflib
-import hmac
 import hashlib
 import io
 import json
@@ -10,11 +9,12 @@ from datetime import datetime, timedelta
 from functools import wraps
 from urllib.parse import urlsplit
 
-import mwoauth
+from jinja2 import ChoiceLoader, FileSystemLoader
 from flask import (Flask, Response, abort, flash, redirect, render_template,
                    request, session, url_for, g)
 
-from .config import Settings
+from .auth import authenticated_admin, register_auth
+from .config import ROOT, Settings
 from .overview import OVERVIEW, build_overview
 from .processors import PROCESSORS, PROCESSOR_GROUPS, TASKS, Processor, get_processor, get_task
 from .processors.obkat.report import (CHECKS, fix_guidance,
@@ -44,7 +44,7 @@ KIND_LABELS = {"page": "После правки", "full": "Ручной запу
                "monthly": "Ежемесячный запуск"}
 
 
-def create_app(settings=None, store=None, *, admin_preview=False):
+def create_app(settings=None, store=None, *, admin_preview=False, bot_prefix=''):
     try:
         settings = settings or Settings.from_env()
     except (RecoveryError, OSError):
@@ -61,13 +61,15 @@ def create_app(settings=None, store=None, *, admin_preview=False):
                           or urlsplit(settings.public_url).hostname not in {"127.0.0.1", "localhost", "::1"}):
         raise ValueError("Admin preview requires a local HTTP URL and disabled wiki writes")
     store = store or Store(settings.database_url)
-    app = Flask(__name__)
-    app.secret_key = settings.secret_key or secrets.token_urlsafe(48)
+    app = Flask(__name__, static_url_path=bot_prefix + "/static")
+    app.jinja_loader = ChoiceLoader([app.jinja_loader, FileSystemLoader(ROOT / "toolforge_app" / "templates")])
     app.json.ensure_ascii = False
-    app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
-        TEMPLATES_AUTO_RELOAD=admin_preview,
-        SESSION_COOKIE_SECURE=settings.public_url.startswith("https://"),
-        PERMANENT_SESSION_LIFETIME=timedelta(hours=8), MAX_CONTENT_LENGTH=131072)
+    app.config["TEMPLATES_AUTO_RELOAD"] = admin_preview
+    register_auth(app, settings, store, bot_prefix)
+
+    def bot_route(path, **options):
+        return app.route(bot_prefix + path, **options)
+
     app.extensions["store"] = store
     app.extensions["settings"] = settings
 
@@ -85,13 +87,16 @@ def create_app(settings=None, store=None, *, admin_preview=False):
         return preview_enabled() and session.get("admin_preview") is True
 
     def preview_return():
-        target = request.form.get("next", "/")
+        target = request.form.get("next", bot_prefix or "/")
+        if bot_prefix and target != bot_prefix and not target.startswith(bot_prefix + "/"):
+            abort(400)
+        target = target.removeprefix(bot_prefix) or "/"
         if "\\" in target or not (target == "/" or target.startswith(("/?", "/processors/", "/runs", "/journal", "/launches/", "/console", "/statistics", "/notifications", "/admin"))):
             abort(400)
         return target
 
     if admin_preview:
-        @app.route("/preview", methods=["POST"])
+        @bot_route("/preview", methods=["POST"])
         def change_preview():
             if not preview_enabled():
                 abort(404)
@@ -103,15 +108,7 @@ def create_app(settings=None, store=None, *, admin_preview=False):
                 target = '/'
             # This is a presentation preference, never an authenticated identity.
             session["admin_preview"] = mode == "admin"
-            return redirect(target)
-
-    def csrf_token():
-        if "csrf" not in session:
-            session["csrf"] = secrets.token_urlsafe(32)
-        return session["csrf"]
-
-    def authenticated_admin():
-        return bool(settings.admin_username) and session.get("username") == settings.admin_username
+            return redirect(bot_prefix + target)
 
     def admin_required(fn):
         @wraps(fn)
@@ -154,21 +151,6 @@ def create_app(settings=None, store=None, *, admin_preview=False):
             if event['code'] == 'error':
                 event['message'] = error_message(event.get('error'), event['message'])
         return run if full_logs() else public_run(run)
-
-    @app.before_request
-    def check_csrf():
-        if request.method == "POST":
-            supplied = request.form.get("csrf", "")
-            if not session.get("csrf") or not hmac.compare_digest(session["csrf"], supplied):
-                abort(400, "Некорректный токен формы. Обновите страницу.")
-
-    @app.after_request
-    def security_headers(response):
-        response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        response.headers["Cache-Control"] = "no-store" if session else "no-cache"
-        return response
 
     @app.template_filter("localtime")
     def localtime(value, fmt="%d.%m.%Y, %H:%M"):
@@ -226,12 +208,14 @@ def create_app(settings=None, store=None, *, admin_preview=False):
 
     @app.context_processor
     def context():
+        if request.endpoint == "catalog.home":
+            return {}
         heartbeat = store.get_state("worker_heartbeat", 0)
         preview = preview_active()
         return dict(processors=PROCESSORS,
             navigation_groups=[dict(spec=group, processors=[get_processor(slug) for slug in group.processors])
                                for group in PROCESSOR_GROUPS],
-            settings=execution_settings(settings, store), csrf_token=csrf_token,
+            settings=execution_settings(settings, store), bot_prefix=bot_prefix,
             now=time.time(),
             username="admin" if preview else session.get("username"),
             is_admin=preview or authenticated_admin(),
@@ -245,16 +229,16 @@ def create_app(settings=None, store=None, *, admin_preview=False):
             worker_online=time.time() - heartbeat < max(300, settings.poll_seconds * 4),
             worker_heartbeat=heartbeat, worker_error=store.get_state("worker_error"))
 
-    @app.route("/")
+    @bot_route("" if bot_prefix else "/", strict_slashes=False)
     def index():
         return render_template("overview.html", module=OVERVIEW, active="",
                                overview=build_overview(settings, store), recent=run_history(store, limit=8))
 
-    @app.route("/runs/recent-fragment")
+    @bot_route("/runs/recent-fragment")
     def recent_runs_fragment():
         return render_template("recent_runs.html", recent=run_history(store, limit=8))
 
-    @app.route('/statistics')
+    @bot_route('/statistics')
     def statistics_page():
         month = request.args.get('month', '')
         view = request.args.get('view', 'days')
@@ -271,23 +255,23 @@ def create_app(settings=None, store=None, *, admin_preview=False):
         return render_template('statistics.html', module=Processor('statistics', 'Статистика', 'Статистика', '', True),
                                stats=data, view=view)
 
-    @app.route("/tasks/overview-fragment")
+    @bot_route("/tasks/overview-fragment")
     def overview_fragment():
         return render_template("task_list.html", overview=build_overview(settings, store))
 
-    @app.route('/system/status-fragment')
+    @bot_route('/system/status-fragment')
     def system_fragment():
         return render_template('system_status.html')
 
-    @app.route('/admin')
-    @app.route('/admin/profile', endpoint='profile_page')
-    @app.route('/admin/connections')
+    @bot_route('/admin')
+    @bot_route('/admin/profile', endpoint='profile_page')
+    @bot_route('/admin/connections')
     def connections_page():
         if not full_logs():
             if session.get('username'):
                 abort(403)
-            session['login_next'] = '/admin'
-            return redirect(url_for('login'))
+            session['login_next'] = bot_prefix + '/admin'
+            return redirect(url_for('bot_login' if bot_prefix else 'login'))
         connection_error = ''
         try:
             current = credentials()
@@ -304,7 +288,7 @@ def create_app(settings=None, store=None, *, admin_preview=False):
             storage_usage=store.get_state('storage:maintenance', {}),
             storage_error=store.get_state('storage:maintenance_error'))
 
-    @app.post('/admin/changes')
+    @bot_route('/admin/changes', methods=['POST'])
     @admin_required
     def changes_control():
         action = request.form.get('action')
@@ -325,7 +309,7 @@ def create_app(settings=None, store=None, *, admin_preview=False):
             abort(400)
         return redirect(url_for('connections_page', _anchor='changes'))
 
-    @app.route('/admin/services/<name>', methods=['POST'])
+    @bot_route('/admin/services/<name>', methods=['POST'])
     @admin_required
     def service_control(name):
         if name not in {'executor', 'monitor', 'writes'}:
@@ -350,7 +334,7 @@ def create_app(settings=None, store=None, *, admin_preview=False):
               (' включена.' if action == 'enable' else ' выключена. Текущий запрос завершится; новые действия не начнутся.'))
         return redirect(url_for('connections_page'))
 
-    @app.route('/admin/status-fragment')
+    @bot_route('/admin/status-fragment')
     def admin_status_fragment():
         if not full_logs():
             abort(403)
@@ -359,7 +343,7 @@ def create_app(settings=None, store=None, *, admin_preview=False):
             database_kind=store.engine.dialect.name, write_ceiling=settings.wiki_write,
             writes_allowed=writes_enabled(settings, store))
 
-    @app.route('/admin/processes/<name>/restart', methods=['POST'])
+    @bot_route('/admin/processes/<name>/restart', methods=['POST'])
     @admin_required
     def process_restart(name):
         if name not in {'web', 'executor', 'monitor'}:
@@ -413,7 +397,7 @@ def create_app(settings=None, store=None, *, admin_preview=False):
             record_check(current, store, name, result)
         return result
 
-    @app.route('/admin/connections/<name>/check', methods=['POST'])
+    @bot_route('/admin/connections/<name>/check', methods=['POST'])
     @admin_required
     def connection_check(name):
         if name not in CONNECTION_FIELDS:
@@ -425,7 +409,7 @@ def create_app(settings=None, store=None, *, admin_preview=False):
             flash(CONNECTION_ERRORS.get(exc.code, CONNECTION_ERRORS['api']))
         return redirect(url_for('connections_page') + '#' + name)
 
-    @app.route('/admin/connections/<name>/save', methods=['POST'])
+    @bot_route('/admin/connections/<name>/save', methods=['POST'])
     @admin_required
     def connection_save(name):
         if name not in CONNECTION_FIELDS:
@@ -451,7 +435,7 @@ def create_app(settings=None, store=None, *, admin_preview=False):
             flash(CONNECTION_ERRORS.get(result['code'], CONNECTION_ERRORS['api']))
         return redirect(url_for('connections_page') + '#' + name)
 
-    @app.route('/notifications')
+    @bot_route('/notifications')
     def notifications_page():
         if not full_logs():
             abort(403)
@@ -466,20 +450,20 @@ def create_app(settings=None, store=None, *, admin_preview=False):
         return render_template('notifications.html', module=Processor('notifications', 'Уведомления', 'Уведомления', '', True), entries=entries[:40],
                                page=page, has_next=len(entries) > 40)
 
-    @app.route('/admin/notifications/<notification_id>/read', methods=['POST'])
+    @bot_route('/admin/notifications/<notification_id>/read', methods=['POST'])
     @admin_required
     def notification_read(notification_id):
         if not store.read_notification(notification_id, time.time()):
             abort(404)
         return redirect(url_for('notifications_page'))
 
-    @app.route('/admin/notifications/read-all', methods=['POST'])
+    @bot_route('/admin/notifications/read-all', methods=['POST'])
     @admin_required
     def notifications_read_all():
         store.read_all_notifications(time.time())
         return redirect(url_for('notifications_page'))
 
-    @app.route('/admin/tasks/<slug>/retry-article', methods=['POST'])
+    @bot_route('/admin/tasks/<slug>/retry-article', methods=['POST'])
     @admin_required
     def retry_article(slug):
         task = get_task(slug)
@@ -497,12 +481,12 @@ def create_app(settings=None, store=None, *, admin_preview=False):
         flash('Статья возвращена в очередь. Остальные отметки сохранены.' if created else 'Статья уже в очереди.')
         return redirect(url_for('processor', slug=task.processor, task=slug, view='skipped') + '#reports')
 
-    @app.route("/console")
-    @app.route("/console/fragment", endpoint="console_fragment")
-    @app.route('/runs', endpoint='run_history_page')
-    @app.route('/runs/history-fragment', endpoint='history_fragment')
-    @app.route('/journal', endpoint='work_journal')
-    @app.route('/journal/fragment', endpoint='journal_fragment')
+    @bot_route("/console")
+    @bot_route("/console/fragment", endpoint="console_fragment")
+    @bot_route('/runs', endpoint='run_history_page')
+    @bot_route('/runs/history-fragment', endpoint='history_fragment')
+    @bot_route('/journal', endpoint='work_journal')
+    @bot_route('/journal/fragment', endpoint='journal_fragment')
     def work_console():
         selected = request.args.get("task", "")
         if selected and selected not in {"obkat", *TASK_SLUGS}:
@@ -529,7 +513,7 @@ def create_app(settings=None, store=None, *, admin_preview=False):
             console=console_data(store, selected, full=full_logs(), page=page,
                                  started_from=started_from, started_until=started_until, status=status, include_events=view == 'journal'))
 
-    @app.route("/tasks/<slug>/status-fragment")
+    @bot_route("/tasks/<slug>/status-fragment")
     def task_status_fragment(slug):
         task = get_task(slug)
         if not task or not task.enabled:
@@ -540,14 +524,14 @@ def create_app(settings=None, store=None, *, admin_preview=False):
             task=task, task_state=card, control=card["control"], config=config, report=card["report"],
             queue=card["pending"])
 
-    @app.route("/tasks/<slug>")
+    @bot_route("/tasks/<slug>")
     def task_page(slug):
         task = get_task(slug)
         if not task:
             abort(404)
         return redirect(url_for("processor", slug=task.processor, task=task.slug))
 
-    @app.route("/processors/<slug>")
+    @bot_route("/processors/<slug>")
     def processor(slug):
         section_module = None
         if slug in {'discussions', 'obkat', 'projects'}:
@@ -655,8 +639,8 @@ def create_app(settings=None, store=None, *, admin_preview=False):
             config_updated=store.get_state(slug + ':config_updated'),
             local_snapshot=slug == 'obkat' and any(p["origin"] == "import" for p in store.page_headers()))
 
-    @app.route("/runs/<run_id>")
-    @app.route('/runs/<run_id>/fragment', endpoint='run_fragment')
+    @bot_route("/runs/<run_id>")
+    @bot_route('/runs/<run_id>/fragment', endpoint='run_fragment')
     def run_detail(run_id):
         run = load_run(run_id)
         task = get_task(run["processor"])
@@ -664,7 +648,7 @@ def create_app(settings=None, store=None, *, admin_preview=False):
         return render_template('run_feed.html' if request.endpoint == 'run_fragment' else 'run.html',
             module=module, task=task, active='logs', run=run, metrics=run_metrics(run))
 
-    @app.route('/runs/<run_id>/events/<int:index>')
+    @bot_route('/runs/<run_id>/events/<int:index>')
     def run_event_details(run_id, index):
         if not full_logs():
             abort(403)
@@ -682,8 +666,8 @@ def create_app(settings=None, store=None, *, admin_preview=False):
                 fromfile='До обработки', tofile='После обработки'))
         return Response(text, content_type='text/plain; charset=utf-8')
 
-    @app.route('/launches/<request_id>')
-    @app.route('/launches/<request_id>/fragment', endpoint='launch_fragment')
+    @bot_route('/launches/<request_id>')
+    @bot_route('/launches/<request_id>/fragment', endpoint='launch_fragment')
     def launch_detail(request_id):
         receipt = store.run_request(request_id)
         if not receipt:
@@ -730,14 +714,14 @@ def create_app(settings=None, store=None, *, admin_preview=False):
             lines.append('Обработанных страниц пока нет.')
         return "\n".join(lines)
 
-    @app.route("/runs/<run_id>/log.txt")
+    @bot_route("/runs/<run_id>/log.txt")
     def export_text_log(run_id):
         run = load_run(run_id)
         return Response(plain_log(run), content_type="text/plain; charset=utf-8",
             headers={"Content-Disposition": f'attachment; filename="{run["processor"]}-{run_id}.txt"'})
 
-    @app.route("/reports/projects.<extension>", defaults={'slug': 'projects'})
-    @app.route("/reports/obkat.<extension>", defaults={'slug': 'obkat'})
+    @bot_route("/reports/projects.<extension>", defaults={'slug': 'projects'})
+    @bot_route("/reports/obkat.<extension>", defaults={'slug': 'obkat'})
     def export_report(extension, slug):
         run_id = request.args.get("run")
         if run_id:
@@ -770,13 +754,13 @@ def create_app(settings=None, store=None, *, admin_preview=False):
         response.headers["Content-Disposition"] = f'attachment; filename="{slug}.{extension}"'
         return response
 
-    @app.route("/runs/<run_id>/log.json")
+    @bot_route("/runs/<run_id>/log.json")
     def export_log(run_id):
         run = load_run(run_id)
         return Response(json.dumps(run, ensure_ascii=False, indent=2), content_type="application/json; charset=utf-8",
             headers={"Content-Disposition": f'attachment; filename="{run["processor"]}-{run_id}.json"'})
 
-    @app.route("/runs/<run_id>/table.wiki")
+    @bot_route("/runs/<run_id>/table.wiki")
     def export_table(run_id):
         run = store.run(run_id)
         if not run or run["processor"] != "obkat":
@@ -785,7 +769,7 @@ def create_app(settings=None, store=None, *, admin_preview=False):
             abort(410, 'Срок хранения снимка сводной страницы истёк.')
         return Response(run["table_text"], content_type="text/plain; charset=utf-8")
 
-    @app.route("/admin/obkat/run", methods=["POST"])
+    @bot_route("/admin/obkat/run", methods=["POST"])
     @admin_required
     def request_run():
         if store.control()["mode"] != "active":
@@ -799,7 +783,7 @@ def create_app(settings=None, store=None, *, admin_preview=False):
             abort(409, 'Задача приостановлена или остановлена.')
         return redirect(url_for('launch_detail', request_id=receipt['id']))
 
-    @app.route("/admin/tasks/<slug>/control", methods=["POST"])
+    @bot_route("/admin/tasks/<slug>/control", methods=["POST"])
     @admin_required
     def task_control(slug):
         task = get_task(slug)
@@ -822,7 +806,7 @@ def create_app(settings=None, store=None, *, admin_preview=False):
         return redirect(url_for("processor", slug=module.slug, task=task.slug) if request.form.get("return_to") == "processor"
                         else url_for("index"))
 
-    @app.route('/admin/tasks/run-all', methods=['POST'])
+    @bot_route('/admin/tasks/run-all', methods=['POST'])
     @admin_required
     def run_all_tasks():
         try:
@@ -836,8 +820,8 @@ def create_app(settings=None, store=None, *, admin_preview=False):
         flash(message)
         return redirect(url_for('work_journal'))
 
-    @app.route("/admin/maintenance/<slug>/run", methods=["POST"])
-    @app.route("/admin/tasks/<slug>/run", methods=["POST"], endpoint="task_run")
+    @bot_route("/admin/maintenance/<slug>/run", methods=["POST"])
+    @bot_route("/admin/tasks/<slug>/run", methods=["POST"], endpoint="task_run")
     @admin_required
     def maintenance_run(slug):
         if slug not in {task.slug for task in TASKS if task.enabled}:
@@ -853,8 +837,8 @@ def create_app(settings=None, store=None, *, admin_preview=False):
             abort(409, 'Задача приостановлена или остановлена.')
         return redirect(url_for('launch_detail', request_id=receipt['id']))
 
-    @app.route("/admin/maintenance/<slug>/settings", methods=["POST"])
-    @app.route("/admin/tasks/<slug>/settings", methods=["POST"], endpoint="task_settings")
+    @bot_route("/admin/maintenance/<slug>/settings", methods=["POST"])
+    @bot_route("/admin/tasks/<slug>/settings", methods=["POST"], endpoint="task_settings")
     @admin_required
     def maintenance_settings(slug):
         if slug not in TASK_SLUGS:
@@ -876,8 +860,8 @@ def create_app(settings=None, store=None, *, admin_preview=False):
         flash("Настройки сохранены. Они применятся со следующего запуска.")
         return redirect(url_for("processor", slug=get_task(slug).processor, task=slug) + "#settings")
 
-    @app.route("/admin/maintenance/<slug>/schedule", methods=["POST"])
-    @app.route("/admin/tasks/<slug>/schedule", methods=["POST"], endpoint="task_schedule")
+    @bot_route("/admin/maintenance/<slug>/schedule", methods=["POST"])
+    @bot_route("/admin/tasks/<slug>/schedule", methods=["POST"], endpoint="task_schedule")
     @admin_required
     def maintenance_schedule(slug):
         task = get_task(slug)
@@ -892,8 +876,8 @@ def create_app(settings=None, store=None, *, admin_preview=False):
         flash("Расписание сохранено. Таймеры обновятся при следующей проверке очереди.")
         return redirect(target)
 
-    @app.route("/admin/maintenance/<slug>/refresh", methods=["POST"])
-    @app.route("/admin/tasks/<slug>/refresh", methods=["POST"], endpoint="task_refresh")
+    @bot_route("/admin/maintenance/<slug>/refresh", methods=["POST"])
+    @bot_route("/admin/tasks/<slug>/refresh", methods=["POST"], endpoint="task_refresh")
     @admin_required
     def maintenance_refresh(slug):
         if slug not in TASK_SLUGS or get_task(slug).search_minutes is None:
@@ -908,60 +892,6 @@ def create_app(settings=None, store=None, *, admin_preview=False):
                       requested_by=session["username"])
         flash("Запрошено обновление счётчиков." if mode == "inventory" else "Запрошено обновление перенаправлений." if mode == "redirects" else "Запрошено обновление форматов из вики-таблицы." if mode == 'formats' else "Запрошено обновление списка шаблонов из категории.")
         return redirect(url_for("processor", slug=get_task(slug).processor, task=slug))
-
-    @app.route("/login")
-    def login():
-        try:
-            current = credentials('oauth')
-        except WikiError:
-            flash(CONNECTION_ERRORS['credentials-unreadable'])
-            return redirect(url_for('index'))
-        if not current.oauth_key or not current.oauth_secret:
-            flash("Сервер не загрузил настройки OAuth. Если вход раньше работал, повторно создавать приложение не нужно: восстановите конфигурацию Toolforge.")
-            return redirect(url_for("index"))
-        store.prune_oauth_requests(time.time())
-        consumer = mwoauth.ConsumerToken(current.oauth_key, current.oauth_secret)
-        try:
-            auth_url, token = mwoauth.initiate(current.oauth_url, consumer,
-                callback=settings.public_url.rstrip("/") + url_for("oauth_callback"), user_agent=settings.user_agent)
-        except Exception:
-            flash("Не удалось связаться с сервисом входа Википедии. Попробуйте позднее.")
-            return redirect(url_for("index"))
-        pending_id = secrets.token_urlsafe(32)
-        # Request secrets remain server-side, never in the signed but readable cookie.
-        store.set_state("oauth:" + pending_id, {"key": token.key, "secret": token.secret, "expires": time.time() + 600})
-        session["oauth_pending"] = pending_id
-        return redirect(auth_url)
-
-    @app.route("/oauth/callback")
-    def oauth_callback():
-        pending_id = session.pop("oauth_pending", "")
-        pending = store.pop_state("oauth:" + pending_id) if pending_id else None
-        if not pending or pending["expires"] < time.time() or not hmac.compare_digest(pending["key"], request.args.get("oauth_token", "")):
-            abort(400, "Сеанс входа истёк. Начните вход заново.")
-        try:
-            current = credentials('oauth')
-            consumer = mwoauth.ConsumerToken(current.oauth_key, current.oauth_secret)
-            access = mwoauth.complete(settings.oauth_url, consumer,
-                mwoauth.RequestToken(pending["key"], pending["secret"]), request.query_string.decode("ascii"), user_agent=settings.user_agent)
-            identity = mwoauth.identify(settings.oauth_url, consumer, access, user_agent=settings.user_agent)
-        except Exception:
-            flash("Википедия не подтвердила вход. Попробуйте снова.")
-            return redirect(url_for("index"))
-        target = session.get('login_next', '/')
-        session.clear()
-        if not settings.admin_username or identity.get("username") != settings.admin_username:
-            flash("Вход доступен только администратору. Отчёты можно читать без входа.")
-            return redirect(url_for("index"))
-        session["username"] = identity["username"]
-        session.permanent = True
-        record_check(current, store, 'oauth', dict(verified=True, code='', login_verified=True))
-        return redirect('/admin' if target == '/admin' else url_for("index"))
-
-    @app.route("/logout", methods=["POST"])
-    def logout():
-        session.clear()
-        return redirect(url_for("index"))
 
     @app.route("/healthz")
     def healthz():

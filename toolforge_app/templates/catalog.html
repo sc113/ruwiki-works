@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ruwiki works · Проекты для русской Википедии</title>
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('catalog.static', filename='catalog.css') }}">
+  <script defer src="{{ url_for('catalog.static', filename='catalog.js') }}"></script>
+</head>
+<body>
+  <div class="backdrop" aria-hidden="true">
+    <div class="scene bot"></div><div class="scene map"></div>
+    <canvas></canvas>
+  </div>
+  <header>
+    <div class="brand"><span class="mark" aria-hidden="true">rw</span><span>ruwiki <b>works</b></span></div>
+    {% if owner %}
+    <form method="post" action="{{ url_for('logout') }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <span>{{ owner }}</span><button class="login" type="submit">Выйти</button>
+    </form>
+    {% else %}
+    <a class="login" href="{{ url_for('login') }}" title="Вход владельца через Викимедиа">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <circle cx="12" cy="7.5" r="4"/><path stroke-linecap="round" d="M4.5 21v-1a7.5 6 0 0 1 15 0v1"/>
+      </svg>Войти
+    </a>
+    {% endif %}
+  </header>
+  <main>
+    {% for message in get_flashed_messages() %}<p role="status">{{ message }}</p>{% endfor %}
+    <h1>Проекты для русской Википедии</h1>
+    <nav aria-label="Проекты">
+      {% for theme, target, title, description in [
+        ('bot', url_for('index'), 'Ботоработы', 'Задачи, запуски и отчёты бота'),
+        ('map', url_for('rules_map'), 'Карта правил', 'Правила, руководства и связи между ними')
+      ] %}
+      <a class="tile {{ theme }}" href="{{ target }}" data-theme="{{ theme }}">
+        <div class="art" aria-hidden="true">{% include theme + '.svg' %}</div>
+        <div class="copy">
+          <div class="title">{{ title }}</div>
+          <span>{{ description }}</span>
+        </div>
+        <svg class="arrow" width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" aria-hidden="true">
+          <path d="M5 12h14m-6-6 6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </a>
+      {% endfor %}
+    </nav>
+  </main>
+  {% include 'credits.html' %}
+</body>
+</html>

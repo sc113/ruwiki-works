@@ -79,15 +79,15 @@ def test_escaping_search_and_csv_formula_protection(client):
 
 def test_oauth_secrets_stay_out_of_browser_cookie_and_only_verified_identity_sets_user(client, store):
     request_token = mwoauth.RequestToken("request-key", "private-request-secret")
-    with patch("toolforge_app.web.mwoauth.initiate", return_value=("https://meta.wikimedia.org/auth", request_token)):
+    with patch("toolforge_app.auth.mwoauth.initiate", return_value=("https://meta.wikimedia.org/auth", request_token)):
         result = client.get("/login")
     assert result.status_code == 302
     with client.session_transaction() as session:
         pending_id = session["oauth_pending"]
         assert "username" not in session and "private-request-secret" not in str(dict(session))
     assert store.get_state("oauth:" + pending_id)["secret"] == "private-request-secret"
-    with patch("toolforge_app.web.mwoauth.complete", return_value=mwoauth.AccessToken("access", "secret")), \
-         patch("toolforge_app.web.mwoauth.identify", return_value={"username": "admin"}):
+    with patch("toolforge_app.auth.mwoauth.complete", return_value=mwoauth.AccessToken("access", "secret")), \
+         patch("toolforge_app.auth.mwoauth.identify", return_value={"username": "admin"}):
         assert client.get("/oauth/callback?oauth_token=request-key&oauth_verifier=verified").status_code == 302
     with client.session_transaction() as session:
         assert session["username"] == "admin"
@@ -114,8 +114,8 @@ def test_oauth_rejects_non_admin_identity_and_clears_previous_session(settings, 
         session["username"] = "admin"
         session["oauth_pending"] = "pending"
     store.set_state("oauth:pending", {"key": "request-key", "secret": "secret", "expires": time.time() + 600})
-    with patch("toolforge_app.web.mwoauth.complete", return_value=mwoauth.AccessToken("access", "secret")), \
-         patch("toolforge_app.web.mwoauth.identify", return_value={"username": verified}):
+    with patch("toolforge_app.auth.mwoauth.complete", return_value=mwoauth.AccessToken("access", "secret")), \
+         patch("toolforge_app.auth.mwoauth.identify", return_value={"username": verified}):
         result = client.get("/oauth/callback?oauth_token=request-key&oauth_verifier=verified", follow_redirects=True)
     assert "Вход доступен только администратору" in result.get_data(as_text=True)
     with client.session_transaction() as session:

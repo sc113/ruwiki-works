@@ -1,0 +1,44 @@
+"""Каталог и общие маршруты Ruwiki Works."""
+
+from flask import Blueprint, redirect, render_template, request, session
+
+from .auth import authenticated_admin
+from .rules_map import register_map
+from .web import create_app as create_bot_app
+
+BOT = "/bot-works"
+catalog = Blueprint("catalog", __name__, static_folder="static", static_url_path="/catalog")
+
+
+@catalog.get("/")
+def home():
+    return render_template("catalog.html", owner=session["username"] if authenticated_admin() else None)
+
+
+def old_address(**kwargs):
+    path = request.full_path.removesuffix("?")
+    if request.path.split("/", 2)[1] == "rulesmap":
+        path = "/rules-map" + path.removeprefix("/rulesmap")
+    else:
+        path = BOT + path
+    return redirect(path, 308)
+
+
+def create_app(settings=None, store=None, *, admin_preview=False):
+    app = create_bot_app(settings, store, admin_preview=admin_preview, bot_prefix=BOT)
+    if "settings" not in app.extensions:
+        return app
+    app.register_blueprint(catalog)
+    register_map(app)
+
+    # Сохранить старые ссылки и методы форм, включая фильтры, отчёты и открытые вкладки.
+    for rule in list(app.url_map.iter_rules()):
+        path = rule.rule
+        if path.startswith(BOT + "/") and rule.endpoint != "bot_login":
+            legacy = path.removeprefix(BOT)
+        elif path == "/rules-map" or path.startswith("/rules-map/"):
+            legacy = path.replace("/rules-map", "/rulesmap", 1)
+        else:
+            continue
+        app.add_url_rule(legacy, "old_address", old_address, methods=rule.methods, strict_slashes=rule.strict_slashes)
+    return app

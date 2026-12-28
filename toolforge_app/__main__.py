@@ -7,7 +7,7 @@ from .processors.obkat.analyzer import analyze_text
 from .processors.obkat.report import build_report, page_title
 from .processors.obkat.table import generate_wiki_table
 from .storage import Store, dump
-from .web import create_app
+from .portal import create_app
 from .worker import Worker
 from .processors.maintenance import TASK_SLUGS
 from .processors.maintenance.service import InventoryMonitor, MaintenanceWorker

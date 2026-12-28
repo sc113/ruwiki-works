@@ -14,7 +14,7 @@
 <body>
   <a class="skip-link" href="#main">Перейти к отчёту</a>
   <aside class="sidebar">
-    <a class="brand" href="{{ url_for('index') }}"><span class="brand-mark" aria-hidden="true">rw</span><span class="brand-name">ruwiki <span>works</span></span></a>
+    <a class="brand" href="/" title="К проектам ruwiki works"><span class="brand-mark" aria-hidden="true">rw</span><span class="brand-name">ruwiki <span>works</span></span></a>
     <a class="processor-link overview-nav {% if module.slug == 'overview' %}selected{% endif %}" href="{{ url_for('index') }}" {% if module.slug == 'overview' %}aria-current="page"{% endif %}>{{ icon('overview', 'nav-symbol') }}<span>Обзор</span></a>
     <div class="nav-label">ЗАДАЧИ БОТА</div>
     <nav aria-label="Задачи бота" class="processor-nav">
@@ -54,7 +54,7 @@
       {% for message in get_flashed_messages() %}<div class="notice" role="status">{{ message }}</div>{% endfor %}
       {% block content %}{% endblock %}
     </main>
-    <footer class="footer"><span class="footer-credits"><a href="https://github.com/sc113/ruwiki-works" target="_blank" rel="noopener">GitHub ↗</a><a href="https://ru.wikipedia.org/wiki/Участник:Solidest" target="_blank" rel="noopener">Solidest ↗</a></span><a href="https://wikitech.wikimedia.org/wiki/Portal:Toolforge" target="_blank" rel="noopener">Toolforge ↗</a></footer>
+    {% include 'credits.html' %}
   </div>
 </body>
 </html>
