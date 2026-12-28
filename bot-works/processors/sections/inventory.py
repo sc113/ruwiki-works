@@ -3,7 +3,7 @@ import hashlib
 import json
 import time
 
-from ...wiki import WikiError
+from ..article_reports import article_report
 from .config import get_config
 from .transform import normalize
 
@@ -83,14 +83,12 @@ def refresh_inventory(wiki, store, slug, now=None, *, config=None, force=True):
     return result
 
 
-def _report(store, slug, config=None):
-    config = config or get_config(store, slug)
+def _report(store, slug, config, retries):
     inventory = store.get_state(slug + ':inventory')
     if inventory and inventory.get('selection') != inventory_signature(config):
         inventory = None
     current = inventory['articles'] if inventory else {}
     checked = store.checked_articles(slug)
-    retries = {job['title'] for job in store.queue(slug) if job['kind'] == 'article'}
     pending = current if not config['resume'] else {title: sources for title, sources in current.items() if title not in checked or title in retries}
     result = store.get_state(slug + ':result', {})
     valid = result.get('signature') == signature(config)
@@ -117,5 +115,4 @@ def _report(store, slug, config=None):
 
 
 def report(store, slug, config=None):
-    from ..temporary import split_report
-    return split_report(_report(store, slug, config))
+    return article_report(store, slug, config or get_config(store, slug), _report)

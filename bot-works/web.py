@@ -10,12 +10,14 @@ from functools import wraps
 from urllib.parse import urlsplit
 
 from jinja2 import ChoiceLoader, FileSystemLoader
+from werkzeug.local import LocalProxy
 from flask import (Flask, Response, abort, flash, redirect, render_template,
                    request, session, url_for, g)
 
 from .auth import authenticated_admin, register_auth
 from .config import ROOT, Settings
-from .overview import OVERVIEW, build_overview
+from .overview import OVERVIEW, build_overview, task_card
+from .task_snapshot import TaskSnapshot
 from .processors import PROCESSORS, PROCESSOR_GROUPS, TASKS, Processor, get_processor, get_task
 from .processors.obkat.report import (CHECKS, fix_guidance,
                                       open_nominations, plain_title, report_txt, wiki_url)
@@ -136,9 +138,17 @@ def create_app(settings=None, store=None, *, admin_preview=False, bot_prefix='')
             setattr(g, key, effective_settings(settings, store, names=(name,) if name else None))
         return getattr(g, key)
 
+    def snapshot():
+        if 'task_snapshot' not in g:
+            g.task_snapshot = TaskSnapshot(store)
+        return g.task_snapshot
+
+    def overview():
+        return build_overview(settings, store, snapshot=snapshot())
+
     def health():
         if 'system_health' not in g:
-            g.system_health = system_status(settings, store)
+            g.system_health = system_status(settings, store, snapshot=snapshot())
         return g.system_health
 
     def load_run(run_id):
@@ -210,29 +220,27 @@ def create_app(settings=None, store=None, *, admin_preview=False, bot_prefix='')
     def context():
         if request.endpoint == "catalog.home":
             return {}
-        heartbeat = store.get_state("worker_heartbeat", 0)
+        state = g.get('task_snapshot', store)
         preview = preview_active()
         return dict(processors=PROCESSORS,
             navigation_groups=[dict(spec=group, processors=[get_processor(slug) for slug in group.processors])
                                for group in PROCESSOR_GROUPS],
-            settings=execution_settings(settings, store), bot_prefix=bot_prefix,
+            settings=execution_settings(settings, state), bot_prefix=bot_prefix,
             now=time.time(),
             username="admin" if preview else session.get("username"),
             is_admin=preview or authenticated_admin(),
             preview_enabled=preview_enabled(), preview_admin=preview,
             oauth_enabled=bool(settings.oauth_key and settings.oauth_secret),
             process_restart_available=restart_available() if full_logs() else False,
-            process_restart_receipt=store.get_state('process:restart', {}) if full_logs() else {},
+            process_restart_receipt=state.get_state('process:restart', {}) if full_logs() else {},
             configuration_source=getattr(settings, 'configuration_source', 'environment'),
             status_labels=STATUS_LABELS, kind_labels=KIND_LABELS, wiki_url=wiki_url,
-            system_health=health(),
-            worker_online=time.time() - heartbeat < max(300, settings.poll_seconds * 4),
-            worker_heartbeat=heartbeat, worker_error=store.get_state("worker_error"))
+            system_health=LocalProxy(health))
 
     @bot_route("" if bot_prefix else "/", strict_slashes=False)
     def index():
         return render_template("overview.html", module=OVERVIEW, active="",
-                               overview=build_overview(settings, store), recent=run_history(store, limit=8))
+                               overview=overview(), recent=run_history(store, limit=8))
 
     @bot_route("/runs/recent-fragment")
     def recent_runs_fragment():
@@ -257,7 +265,7 @@ def create_app(settings=None, store=None, *, admin_preview=False, bot_prefix='')
 
     @bot_route("/tasks/overview-fragment")
     def overview_fragment():
-        return render_template("task_list.html", overview=build_overview(settings, store))
+        return render_template("task_list.html", overview=overview())
 
     @bot_route('/system/status-fragment')
     def system_fragment():
@@ -282,7 +290,7 @@ def create_app(settings=None, store=None, *, admin_preview=False, bot_prefix='')
             module=Processor('connections', 'Настройки профиля', 'Настройки профиля', '', True),
             connections=connection_summary(current, store), connection_error=connection_error,
             bot_login=current.bot_login, rights=RIGHTS, database_kind=store.engine.dialect.name,
-            overview=build_overview(settings, store), write_ceiling=settings.wiki_write,
+            overview=overview(), write_ceiling=settings.wiki_write,
             writes_allowed=writes_enabled(settings, store),
             changes=changes_overview(settings, store),
             storage_usage=store.get_state('storage:maintenance', {}),
@@ -338,7 +346,7 @@ def create_app(settings=None, store=None, *, admin_preview=False, bot_prefix='')
     def admin_status_fragment():
         if not full_logs():
             abort(403)
-        return render_template('admin_status.html', overview=build_overview(settings, store),
+        return render_template('admin_status.html', overview=overview(),
             changes=changes_overview(settings, store),
             database_kind=store.engine.dialect.name, write_ceiling=settings.wiki_write,
             writes_allowed=writes_enabled(settings, store))
@@ -518,8 +526,8 @@ def create_app(settings=None, store=None, *, admin_preview=False, bot_prefix='')
         task = get_task(slug)
         if not task or not task.enabled:
             abort(404)
-        card = next(card for card in build_overview(settings, store)["cards"] if card["task"].slug == slug)
-        config = get_config(store, slug) if slug in TASK_SLUGS else None
+        card = task_card(settings, store, snapshot(), slug, details=False)
+        config = card['config']
         return render_template("processing_daily.html" if config else "processing_obkat.html",
             task=task, task_state=card, control=card["control"], config=config, report=card["report"],
             queue=card["pending"])
@@ -530,6 +538,14 @@ def create_app(settings=None, store=None, *, admin_preview=False, bot_prefix='')
         if not task:
             abort(404)
         return redirect(url_for("processor", slug=task.processor, task=task.slug))
+
+    def task_history(slug, page, active):
+        if active != 'logs':
+            return []
+        history = store.list_runs(26, offset=(page - 1) * 25, processor=slug, details=False)
+        for run in history:
+            run["summary"] = json.loads(run["summary"])
+        return history
 
     @bot_route("/processors/<slug>")
     def processor(slug):
@@ -556,16 +572,13 @@ def create_app(settings=None, store=None, *, admin_preview=False, bot_prefix='')
             task_slug = request.args.get("task", actions[0].slug)
             if task_slug not in {task.slug for task in actions}:
                 abort(404)
-            task_state = next(card for card in build_overview(settings, store)["cards"] if card["task"].slug == task_slug)
             try:
                 history_page = max(1, int(request.args.get("history_page", 1)))
                 page_number = max(1, int(request.args.get("page", 1)))
             except ValueError:
                 abort(400)
-            history = store.list_runs(26, offset=(history_page - 1) * 25, processor=task_slug, details=False)
-            for run in history:
-                run["summary"] = json.loads(run["summary"])
-            config = get_config(store, task_slug)
+            task_state = task_card(settings, store, snapshot(), task_slug)
+            config = task_state['config']
             report = task_state["report"]
             active = request.args.get("view", "problems" if report["problems"] else "temporary" if report.get("temporary") and not report["to_process"] else "pending")
             views = {'problems', 'pending', 'temporary', 'logs'}
@@ -575,6 +588,7 @@ def create_app(settings=None, store=None, *, admin_preview=False, bot_prefix='')
                 views.discard('temporary')
             if active not in views:
                 abort(404)
+            history = task_history(task_slug, history_page, active)
             result_items = report["pending_articles"] if active == "pending" else report["skipped_articles"] if active == "skipped" else report.get("temporary_articles", []) if active == "temporary" else report["manual"]
             items = result_items[(page_number - 1) * 40:page_number * 40]
             has_next = len(result_items) > page_number * 40
@@ -588,7 +602,7 @@ def create_app(settings=None, store=None, *, admin_preview=False, bot_prefix='')
                 history_has_next=len(history) > 25, items=items, query=query,
                 page_number=page_number, has_next=has_next,
                 config_updated=store.get_state(task_slug + ":config_updated"))
-        task_state = next(card for card in build_overview(settings, store)['cards'] if card['task'].slug == slug)
+        task_state = task_card(settings, store, snapshot(), slug)
         report = task_state["report"]
         active = request.args.get("view", "problems")
         active = {"nuances": "open"}.get(active, active)
@@ -615,9 +629,7 @@ def create_app(settings=None, store=None, *, admin_preview=False, bot_prefix='')
         except ValueError:
             abort(400)
         total = len(items)
-        history = store.list_runs(limit=26, offset=(history_page - 1) * 25, processor=slug, details=False)
-        for run in history:
-            run["summary"] = json.loads(run["summary"])
+        history = task_history(slug, history_page, active)
         for item in items:
             if active == "problems":
                 item["fix"] = item.get('fix') or fix_guidance(item)
@@ -631,10 +643,10 @@ def create_app(settings=None, store=None, *, admin_preview=False, bot_prefix='')
             page_number=page_number, has_next=active in {'problems', 'pending'} and total > page_number * 40,
             history_page=history_page, history_has_next=len(history) > 25, open_count=len(opened),
             queue=task_state["pending"], task_state=task_state,
-            task=task_state['task'], control=store.control(slug),
-            config=get_config(store, slug) if slug == 'projects' else None,
+            task=task_state['task'], control=task_state['control'], worker_error=snapshot().get_state('worker_error'),
+            config=task_state['config'],
             config_fields=[dict(key=key, label=label, kind=kind, group=group,
-                                value=form_value(get_config(store, slug), key, kind))
+                                value=form_value(task_state['config'], key, kind))
                            for key, label, kind, group in fields(slug)] if slug == 'projects' else [],
             config_updated=store.get_state(slug + ':config_updated'),
             local_snapshot=slug == 'obkat' and any(p["origin"] == "import" for p in store.page_headers()))

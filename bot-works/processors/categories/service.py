@@ -220,6 +220,8 @@ class CategoryMonitor:
                     if key not in scans:
                         scans[key] = refresh_snapshot(self.wiki, self.store, config, formats, now=now)
                     refresh_inventory(self.wiki, self.store, slug, config, scan=scans[key], formats=formats, now=now)
+                    from ...issues import annotate_report
+                    annotate_report(self.store, slug, report(self.store, slug, config))
                 except WikiError as exc:
                     self.store.set_state(slug + ':monitor_error', dict(code=exc.code, at=now))
                 for job in requests:

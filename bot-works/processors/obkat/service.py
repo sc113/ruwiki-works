@@ -2,7 +2,11 @@
 from copy import deepcopy
 
 from ...issues import annotate_report
-from .report import build_report
+from .report import NUANCES, build_report
+
+
+def overview_counts(store):
+    return {'problems': sum(issue['type'] not in NUANCES for issue in store.page_issues('obkat'))}
 
 
 def report(store):

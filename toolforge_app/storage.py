@@ -143,6 +143,19 @@ class Store:
             value = conn.execute(select(state.c.value).where(state.c.key == key)).scalar()
             return json.loads(value) if value is not None else default
 
+    def get_states(self, keys):
+        with self.engine.connect() as conn:
+            rows = conn.execute(select(state).where(state.c.key.in_(keys)))
+            return {key: json.loads(value) for key, value in rows}
+
+    def inventory_times(self, slugs):
+        """Read only check times for inventories written before the separate timestamp."""
+        keys = [slug + ':inventory' for slug in slugs]
+        with self.engine.connect() as conn:
+            rows = conn.execute(select(state.c.key, func.json_extract(state.c.value, '$.checked_at'))
+                                .where(state.c.key.in_(keys)))
+            return {key.removesuffix(':inventory'): float(at or 0) for key, at in rows}
+
     def defer_api(self, code, until):
         """A monitor's short delay must never shorten the executor's Retry-After."""
         with self.observation_transaction() as conn:
@@ -249,6 +262,11 @@ class Store:
     def set_state(self, key, value):
         with self.engine.begin() as conn:
             self._set_state(conn, key, value)
+            slug, _, field = key.partition(':')
+            if field == 'inventory':
+                self._set_state(conn, slug + ':inventory_checked', (value or {}).get('checked_at', 0))
+            if field in {'inventory', 'result', 'legacy_import'}:
+                self._set_state(conn, slug + ':report_version', uuid.uuid4().hex)
 
     @staticmethod
     def _set_state(conn, key, value):
@@ -313,6 +331,7 @@ class Store:
                             raise
                         if overwrite:
                             conn.execute(update(article_checks).where(*where).values(**values))
+            self._set_state(conn, processor + ':report_version', uuid.uuid4().hex)
 
     def reset_article_checks(self, processor, job):
         """Reset once when a full recheck starts; pause/resume keeps its progress."""
@@ -324,6 +343,7 @@ class Store:
                 return False
             conn.execute(delete(article_checks).where(article_checks.c.processor == processor))
             conn.execute(delete(state).where(state.c.key == processor + ':result'))
+            self._set_state(conn, processor + ':report_version', uuid.uuid4().hex)
             if raw is not None:
                 conn.execute(update(state).where(state.c.key == key).values(value=dump(token)))
             else:
@@ -373,6 +393,13 @@ class Store:
         with self.engine.connect() as conn:
             return [dict(r) for r in conn.execute(select(pages).where(
                 pages.c.processor == processor).order_by(pages.c.month.desc())).mappings()]
+
+    def page_issues(self, processor):
+        """Overview counters need findings without archived wikitext or heading anchors."""
+        with self.engine.connect() as conn:
+            rows = conn.execute(select(pages.c.issues).where(
+                pages.c.processor == processor, pages.c.missing.is_(False)))
+            return [issue for raw in rows.scalars() for issue in json.loads(raw)]
 
     def page_headers(self, processor="obkat", *, title=None):
         """Revision and observation metadata without cached wikitext or findings."""
@@ -523,7 +550,7 @@ class Store:
         with self.engine.begin() as conn:
             statement = delete(jobs).where(jobs.c.title == title, jobs.c.kind == "page", jobs.c.revision <= revision)
             if not spacing:
-                statement = statement.where(jobs.c.spacing == False)
+                statement = statement.where(jobs.c.spacing.is_(False))
             conn.execute(statement)
 
     def retry(self, job, now):
@@ -576,6 +603,19 @@ class Store:
             expired = [key for key, value in rows if json.loads(value)["expires"] < now]
             if expired:
                 conn.execute(delete(state).where(state.c.key.in_(expired)))
+
+    def latest_runs(self):
+        """Rank IDs before reading summaries. An imported snapshot is not a bot run."""
+        ranked = select(runs.c.id, func.row_number().over(
+            partition_by=(runs.c.processor, runs.c.kind == 'import'),
+            order_by=(runs.c.started_at.desc(), runs.c.id)).label('position')).subquery()
+        statement = select(
+            runs.c.id, runs.c.processor, runs.c.kind, runs.c.started_at, runs.c.finished_at,
+            runs.c.dry_run, status_expression(runs).label('status'),
+            case((runs.c.status == 'running', runs.c.events), else_='[]').label('events'),
+        ).join(ranked, ranked.c.id == runs.c.id).where(ranked.c.position == 1)
+        with self.engine.connect() as conn:
+            return [dict(row) for row in conn.execute(statement).mappings()]
 
     def list_runs(self, limit=100, offset=0, processor="obkat", exclude_import=False, *, started_from=None, started_until=None, status=None, overlap=False, details=True, include_events=False, full_events=True):
         with self.engine.connect() as conn:

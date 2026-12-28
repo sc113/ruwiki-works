@@ -11,6 +11,7 @@ from pathlib import Path
 import pymysql
 
 from ...schedules import MOSCOW
+from ..article_reports import article_report
 from ...wiki import WikiError
 from .config import get_config
 from .formats import date_of, expected_category, refresh_formats, saved_formats
@@ -163,15 +164,13 @@ def is_checked(entry):
     return bool(entry and entry['outcome'] in {'ok', 'edited', 'bot-excluded'})
 
 
-def _report(store, slug, config=None):
-    config = config or get_config(store, slug)
+def _report(store, slug, config, retries):
     inv = store.get_state(slug + ':inventory', {})
     if inv.get('selection') != selection(config):
         inv = {}
     current = inv.get('articles', {})
     formats = saved_formats(store, config)
     checked = store.checked_articles(slug) if slug == 'categories-format' else {}
-    retries = {job['title'] for job in store.queue(slug) if job['kind'] == 'article'}
     done = {title for title in current if is_checked(checked.get(title))}
     pending = {title: row for title, row in current.items() if title not in done or title in retries}
     result = store.get_state(slug + ':result', {})
@@ -191,5 +190,4 @@ def _report(store, slug, config=None):
 
 
 def report(store, slug, config=None):
-    from ..temporary import split_report
-    return split_report(_report(store, slug, config))
+    return article_report(store, slug, config or get_config(store, slug), _report)
