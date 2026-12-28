@@ -50,19 +50,14 @@ body[data-theme="map"] {
 .scene.map { background: radial-gradient(ellipse at 50% 40%, white, #e1efff 95%) }
 .scene.map::before { background-image: radial-gradient(#305d9e47 1px, transparent 1px) }
 canvas { width: 100%; height: 100%; mask-image: linear-gradient(#0005, black 17%, #0008 27%, black 38% 82%, #0004) }
-header, footer, form, .brand, .login, .footer-credits { display: flex; align-items: center }
-header, footer { flex-wrap: wrap; justify-content: space-between; gap: 16px }
-header { padding: clamp(22px, 4vh, 42px) 0 }
+header, footer, form, .brand, .login { display: flex; align-items: center }
+header { flex-wrap: wrap; justify-content: space-between; gap: 16px; padding: clamp(22px, 4vh, 42px) 0 }
 .brand { font-size: 23px; letter-spacing: -.8px; font-weight: 680; gap: 13px }
 .mark {
-  font-size: 19px;
   width: 42px;
-  line-height: 42px;
-  text-align: center;
+  height: 42px;
   border-radius: 12px;
-  color: white;
-  background: linear-gradient(140deg, #4487ed, #2355a7);
-  box-shadow: inset 0 1px 1px #e0f6ff63, 0 5px 16px #042c7444;
+  box-shadow: 0 5px 16px #042c7444;
 }
 .brand b { color: var(--accent); font-weight: 580; transition: color .4s }
 a { color: inherit; text-decoration: none }
@@ -162,8 +157,15 @@ nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clam
 .active .links { opacity: .75; animation: route 3s linear infinite }
 .active .nodes use { animation: pulse 1.65s ease-in-out alternate infinite }
 .active .nodes g:nth-child(even) use { animation-delay: -.9s }
-.footer { padding: 23px 0 28px; border-top: 1px solid var(--border); color: var(--secondary); font-size: 14px; transition: color .3s, border-color .35s }
-.footer-credits { gap: 22px }
+.footer {
+  justify-content: flex-end;
+  gap: 22px;
+  padding: 23px 0 28px;
+  border-top: 1px solid var(--border);
+  color: var(--secondary);
+  font-size: 14px;
+  transition: color .3s, border-color .35s;
+}
 .footer a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 4px }
 @media (max-width: 740px) {
   body { width: 94% }
@@ -173,15 +175,14 @@ nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clam
 @media (max-width: 655px) {
   body { width: min(90%, 480px) }
   .brand { gap: 9px; font-size: 19px }
-  .mark { width: 36px; line-height: 36px; font-size: 17px; border-radius: 10px }
+  .mark { width: 36px; height: 36px; border-radius: 10px }
   .login { padding: 7px 12px; font-size: 14px; gap: 6px }
   main { padding: 22px 0 40px }
   h1 { font-size: clamp(26px, 7vw, 32px); max-width: 14em }
   nav { grid-template-columns: 1fr; gap: 24px }
   .copy span { font-size: max(14px, 4.2cqw); max-width: 96% }
   .arrow { bottom: 20.9% }
-  .footer { font-size: 13px }
-  .footer-credits { gap: 14px }
+  .footer { font-size: 13px; gap: 14px }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important }

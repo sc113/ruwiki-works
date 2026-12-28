@@ -39,12 +39,14 @@ def test_catalog_and_bot_navigation(client):
     html = client.get("/").text
     for url in ("/bot-works", "/rules-map", "/login"):
         assert f'href="{url}"' in html
-    for name in ("GitHub", "Solidest", "Toolforge"):
-        assert name in html
     for url in ("/bot-works", "/bot-works/", "/bot-works/processors/maintenance",
                 "/bot-works/tasks/overview-fragment", "/bot-works/static/app.js", "/healthz"):
         assert client.get(url).status_code == 200
     bot = client.get("/bot-works").text
+    for page in (html, bot):
+        footer = page.partition('<footer class="footer">')[2].partition("</footer>")[0]
+        assert footer.count("<a ") == 2
+        assert "GitHub" in footer and "Solidest" in footer and "Toolforge" not in footer
     assert 'href="/login"' not in bot and 'href="/bot-works/login"' not in bot
     assert 'href="/bot-works/processors/' in bot and 'href="/bot-works/static/' in bot
     assert 'href="/rules-map/login"' not in client.get("/rules-map").text

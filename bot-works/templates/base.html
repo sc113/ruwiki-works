@@ -14,7 +14,10 @@
 <body>
   <a class="skip-link" href="#main">Перейти к отчёту</a>
   <aside class="sidebar">
-    <a class="brand" href="/" title="К проектам ruwiki works"><span class="brand-mark" aria-hidden="true">rw</span><span class="brand-name">ruwiki <span>works</span></span></a>
+    <a class="brand" href="/" title="К проектам ruwiki works">
+      <img class="brand-mark" src="{{ url_for('static', filename='favicon.svg') }}" alt="">
+      <span class="brand-name">ruwiki <span>works</span></span>
+    </a>
     <a class="processor-link overview-nav {% if module.slug == 'overview' %}selected{% endif %}" href="{{ url_for('index') }}" {% if module.slug == 'overview' %}aria-current="page"{% endif %}>{{ icon('overview', 'nav-symbol') }}<span>Обзор</span></a>
     <div class="nav-label">ЗАДАЧИ БОТА</div>
     <nav aria-label="Задачи бота" class="processor-nav">
