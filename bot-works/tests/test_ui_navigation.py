@@ -21,7 +21,8 @@ def test_discussions_use_one_menu_entry_and_two_action_tabs(settings, store):
     client = create_app(settings, store).test_client()
     home = client.get('/').get_data(as_text=True)
     section = home.split('aria-labelledby="group-discussions"', 1)[1].split('</section>', 1)[0]
-    assert '/tasks/obkat' in section and '/tasks/projects' in section
+    for slug in ('obkat', 'projects'):
+        assert section.count(f'href="/processors/discussions?task={slug}"') == 2
     assert '2 действия' in section and 'Поиск каждые 12 ч' in section
     assert 'href="/processors/discussions"' in section
     for slug, title in [('obkat', 'Категории'), ('projects', 'Проекты')]:

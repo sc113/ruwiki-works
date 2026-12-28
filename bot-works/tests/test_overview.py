@@ -22,7 +22,8 @@ def test_index_is_overview_and_import_is_not_presented_as_a_bot_run(settings, st
     assert "Обзор" in html
     assert "Не запускалась" in html
     assert "Даты в шаблонах о проблемах" in html and "Замена параметров RQ" in html
-    assert '/tasks/maintenance-dates' in html and '/tasks/maintenance-rq' in html
+    for slug in ('maintenance-dates', 'maintenance-rq'):
+        assert html.count(f'href="/processors/maintenance?task={slug}"') == 2
 
 
 def test_task_links_lead_to_distinct_task_pages(settings, store):

@@ -30,7 +30,7 @@
       <button class="button secondary" {% if preview_admin %}disabled{% endif %}>Сохранить</button>
     </form>
     {% if changes.retry %}<p class="connection-error">Повтор проверки {{ changes.retry.due_at|localtime }}</p>{% endif %}
-    <p class="connection-note">Событий за последнюю проверку — {{ changes.status.events|default(0) }}. Затронуто месячных страниц <a href="{{ url_for('task_page', slug='obkat') }}">ОБКАТ</a> — {{ changes.status.months|default(0) }}. Пауза после правки — {{ changes.schedule.quiet_minutes }} мин.</p>
+    <p class="connection-note">Событий за последнюю проверку — {{ changes.status.events|default(0) }}. Затронуто месячных страниц <a href="{{ url_for('processor', slug='obkat') }}">ОБКАТ</a> — {{ changes.status.months|default(0) }}. Пауза после правки — {{ changes.schedule.quiet_minutes }} мин.</p>
     <p class="connection-note"><a href="/rules-map">Карта правил</a> · ежедневно в {{ changes.map_time }} МСК · последняя публикация {{ changes.rulesmap.last_ok|localtime }}
       {% if changes.rulesmap.count %} · {{ changes.rulesmap.count }} стр.{% endif %}
       {% if not changes.enabled %} · обновление выключено вместе с монитором
@@ -42,5 +42,5 @@
   </div>
 </section>
 <section class="connection-panel" id="tasks" aria-labelledby="admin-tasks-heading"><div class="connection-heading"><h2 id="admin-tasks-heading">Задачи</h2><span class="muted-value">{{ overview.enabled_count }} действий</span></div><div class="admin-task-list">
-{% for group in overview.groups %}<div class="admin-task-group">{{ icon(group.spec.slug) }}{{ group.spec.title }}</div>{% for card in group.cards %}<div class="admin-task-row"><a href="{{ url_for('task_page', slug=card.task.slug) }}">{{ icon(card.task.slug) }}{{ card.display_title }}</a><div><span class="badge {{ card.status }}">{{ card.status_label }}</span><small>{{ 'Проверка без правок' if card.dry_run else 'С сохранением правок' }}</small></div><span class="admin-task-queue">{{ card.queued }} в очереди</span>{% with task=card.task, control=card.control, running=card.running, control_return='connections', compact_controls=true %}{% include 'task_controls.html' %}{% endwith %}</div>{% endfor %}{% endfor %}
+{% for group in overview.groups %}<div class="admin-task-group">{{ icon(group.spec.slug) }}{{ group.spec.title }}</div>{% for card in group.cards %}<div class="admin-task-row"><a href="{{ url_for('processor', slug=card.processor.slug, task=card.task.slug) }}">{{ icon(card.task.slug) }}{{ card.display_title }}</a><div><span class="badge {{ card.status }}">{{ card.status_label }}</span><small>{{ 'Проверка без правок' if card.dry_run else 'С сохранением правок' }}</small></div><span class="admin-task-queue">{{ card.queued }} в очереди</span>{% with task=card.task, control=card.control, running=card.running, control_return='connections', compact_controls=true %}{% include 'task_controls.html' %}{% endwith %}</div>{% endfor %}{% endfor %}
 </div></section>

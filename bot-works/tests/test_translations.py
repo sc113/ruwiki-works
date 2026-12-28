@@ -4,11 +4,10 @@ from datetime import datetime
 
 import pytest
 
-from toolforge_app.dispatcher import Dispatcher
 from toolforge_app.overview import build_overview
-from toolforge_app.processors.translations.config import CATEGORIES, defaults, get_config, parse_form
+from toolforge_app.processors.translations.config import defaults, get_config, parse_form
 from toolforge_app.processors.translations.inventory import refresh_inventory, report
-from toolforge_app.processors.translations.history import import_logs, read_legacy_log, HEADERS
+from toolforge_app.processors.translations.history import import_logs, HEADERS
 from toolforge_app.processors.translations.outcomes import LABELS
 from toolforge_app.processors.translations.inventory import signature
 from toolforge_app.storage import Store
@@ -300,7 +299,7 @@ def test_pages_index_controls_parameters_and_previews(settings, store, slug):
     public = client.get('/processors/translations?task=' + slug).get_data(as_text=True)
     assert '03:00 МСК' in public and 'Параметры' in public and 'Лог' in public
     assert 'name="autosave"' not in public
-    assert '/tasks/' + slug in client.get('/').get_data(as_text=True)
+    assert f'href="/processors/translations?task={slug}"' in client.get('/').get_data(as_text=True)
     set_session(client, 'admin')
     admin = client.get('/processors/translations?task=' + slug).get_data(as_text=True)
     assert 'name="target_templates"' in admin and 'name="target_categories"' in admin
