@@ -161,7 +161,7 @@ nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clam
 .active .signals { animation: flow 1.65s linear infinite }
 .active .links { opacity: .75; animation: route 3s linear infinite }
 .active .nodes use { animation: pulse 1.65s ease-in-out alternate infinite }
-.active .nodes use:nth-child(even) { animation-delay: -.9s }
+.active .nodes g:nth-child(even) use { animation-delay: -.9s }
 .footer { padding: 23px 0 28px; border-top: 1px solid var(--border); color: var(--secondary); font-size: 14px; transition: color .3s, border-color .35s }
 .footer-credits { gap: 22px }
 .footer a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 4px }

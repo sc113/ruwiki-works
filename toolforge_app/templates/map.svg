@@ -19,13 +19,13 @@
     <circle cx="351" cy="135" r="5" stroke="#d75c75"/><circle cx="152" cy="279" r="5" stroke="#399d93"/>
   </g>
   <g class="nodes">
-    <use href="#cluster" transform="translate(101 86) rotate(-20) scale(1.05)" color="#149a84"/>
-    <use href="#cluster" transform="translate(178 55) rotate(7) scale(.66)" color="#ec8a29"/>
-    <use href="#cluster" transform="translate(265 80) rotate(45) scale(1.03)" color="#9559c1"/>
-    <use href="#cluster" transform="translate(110 188) rotate(19) scale(.95)" color="#e78324"/>
-    <use href="#cluster" transform="translate(289 192) rotate(-24) scale(1.1)" color="#1e92a8"/>
-    <use href="#cluster" transform="translate(185 225) rotate(-30) scale(.61)" color="#de5976"/>
-    <use href="#cluster" transform="translate(183 135) rotate(17) scale(1.34)" color="#376bd6"/>
+    <g transform="translate(101 86) rotate(-20) scale(1.05)"><use href="#cluster" color="#149a84"/></g>
+    <g transform="translate(178 55) rotate(7) scale(.66)"><use href="#cluster" color="#ec8a29"/></g>
+    <g transform="translate(265 80) rotate(45) scale(1.03)"><use href="#cluster" color="#9559c1"/></g>
+    <g transform="translate(110 188) rotate(19) scale(.95)"><use href="#cluster" color="#e78324"/></g>
+    <g transform="translate(289 192) rotate(-24) scale(1.1)"><use href="#cluster" color="#1e92a8"/></g>
+    <g transform="translate(185 225) rotate(-30) scale(.61)"><use href="#cluster" color="#de5976"/></g>
+    <g transform="translate(183 135) rotate(17) scale(1.34)"><use href="#cluster" color="#376bd6"/></g>
   </g>
   <g stroke-width="2.5" fill="#fff">
     <circle cx="143" cy="71" r="5" stroke="#149a84"/><circle cx="330" cy="181" r="5" stroke="#268fa4"/>

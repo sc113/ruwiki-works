@@ -27,6 +27,7 @@ def register_auth(app, settings, store, bot_prefix):
     app.secret_key = settings.secret_key or secrets.token_urlsafe(48)
     app.config.update(
         SESSION_COOKIE_PATH="/",
+        SESSION_REFRESH_EACH_REQUEST=False,
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=settings.public_url.startswith("https://"),
