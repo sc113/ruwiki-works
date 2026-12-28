@@ -78,10 +78,10 @@ def system_status(settings, store, now=None):
         alert('storage:maintenance', 'Ошибка обслуживания журналов',
               'Автоматическая очистка журналов не завершилась. Проверьте настройки профиля.', '/admin#storage')
     publication = store.get_state('rulesmap:status', {})
-    if components['monitor']['enabled'] and (publication.get('stage') == 'error' or
+    if components['monitor']['enabled'] and store.control('rulesmap')['mode'] == 'active' and (publication.get('stage') == 'error' or
             (publication.get('last_ok') and now - publication['last_ok'] > 26 * 3600)):
         alert('rulesmap:update', 'Карта правил не обновилась',
-              'Проверьте журнал утренней сборки и время последней публикации.', '/admin#changes')
+              'Проверьте состояние сборки и время последней публикации.', '/admin#changes')
     usage = store.get_state('storage:maintenance', {})
     if usage.get('database_bytes', 0) >= 5 * 1024 ** 3:
         alert('storage:size', 'База данных выросла до 5 ГиБ',

@@ -91,7 +91,7 @@ function createSelection(data, fullTitle) {
     const area = document.createElement('div');
     area.className = 'selection-card';
     const when = document.createElement('small');
-    when.textContent = 'Сборка карты ежедневно в 09:00 МСК';
+    when.textContent = admin.when;
     area.append(controls(page.id,fullTitle(page),true),when);
     actions.after(area);
   }
@@ -119,9 +119,12 @@ function createSelection(data, fullTitle) {
     if (page) card(panel,page);
     const note = document.createElement('p');
     note.className = 'selection-note';
-    note.textContent = 'Решения сохраняются сразу. Карта обновляется в 09:00 МСК. «Авто» возвращает обычный отбор.';
+    note.textContent = 'Решения сохраняются сразу. ' + info.when + '. «Авто» возвращает обычный отбор.';
     document.querySelector('.excluded-search').before(note);
     document.querySelectorAll('.excluded-link').forEach(excluded);
+    const settings = document.createElement('a');
+    settings.href = info.settings;
+    settings.textContent = 'Настройки и задания';
     const logout = document.createElement('form');
     logout.method = 'post';
     logout.action = '/logout';
@@ -134,7 +137,7 @@ function createSelection(data, fullTitle) {
     exit.textContent = 'Выйти';
     exit.title = 'Выйти из Ruwiki Works и карты';
     logout.append(token,exit);
-    document.querySelector('footer .credit').before(logout);
+    document.querySelector('footer .credit').before(settings, logout);
   }
 
   if (/^https?:$/.test(location.protocol) && /^\/rules-map\/?$/.test(location.pathname)) {

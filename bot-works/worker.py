@@ -1,5 +1,4 @@
 import calendar
-import json
 import time
 from datetime import datetime
 
@@ -15,7 +14,7 @@ from .schedules import after_edit_due, get_schedule, month_end_deadline, search_
 from .run_statistics import report_changes, report_snapshot
 from .wiki import RUN_ERRORS, WikiClient, WikiError, bot_may_edit, error_message
 from .runtime import execution_settings, service_enabled, job_enabled
-from .changes import poll_changes
+from .changes import check_changes
 
 
 class RunControlled(Exception):
@@ -320,15 +319,9 @@ class Worker:
                 if now < retry.get("due_at", 0):
                     return False
                 checked = False
-                interval = search_interval(self.settings, self.store, 'obkat')
                 if self.feed:
-                    status = self.store.get_state('changes:status', {})
-                    request_id = self.store.get_state('changes:request')
-                    if (now - status.get('through', 0) >= interval or request_id != status.get('request')
-                            or stopped != status.get('stopped') or retry):
-                        poll_changes(self, now, stopped, request_id)
-                        checked = True
-                elif now - self.store.get_state("last_poll", 0) >= interval:
+                    checked = check_changes(self, now, stopped, retry)
+                elif now - self.store.get_state("last_poll", 0) >= search_interval(self.settings, self.store, "obkat"):
                     self.poll(now)
                     checked = True
                 if not self.feed and now - self.store.get_state("last_reconcile", 0) >= 86400:

@@ -1,11 +1,16 @@
 import gzip
 import json
+import subprocess
+import time
 from unittest.mock import patch
 
 import mwoauth
 import pytest
 
+from toolforge_app.execution import ready_jobs
+from toolforge_app.map_worker import tick
 from toolforge_app.portal import create_app
+from toolforge_app.schedules import get_schedule, next_daily_time
 from toolforge_app.rules_map import SELECTION
 
 
@@ -75,7 +80,7 @@ def test_owner_session(client, settings, path, target):
         assert client.get("/oauth/callback?oauth_token=request&oauth_verifier=ok").location == target
     assert client.get("/bot-works/admin").status_code == 200
     assert client.get("/rules-map/login").location == "/rules-map"
-    assert client.get("/rules-map/admin").location == "/rules-map"
+    assert "Настройки и задания" in client.get("/rules-map/admin").text
     assert "Выйти" in client.get("/").text
     info = client.get("/rules-map/api/selection").json
     assert info["admin"]
@@ -133,3 +138,67 @@ def test_bot_schedule_redirect_has_one_prefix(client):
         "csrf": "token", "quiet_minutes": "15", "month_end_time": "23:30",
     })
     assert result.location == "/bot-works/processors/discussions?task=obkat"
+
+ADMIN = "/rules-map/admin"
+
+
+@pytest.mark.parametrize("username,preview", [(None, False), ("another", False), ("admin", True)])
+def test_map_settings_are_private(client, store, username, preview):
+    with client.session_transaction() as state:
+        state.update(username=username, admin_preview=preview, csrf="token")
+    result = client.get(ADMIN)
+    assert result.status_code in {302, 403} and "Собрать сейчас" not in result.text
+    for action in ("build", "pause", "resume", "schedule"):
+        assert client.post(ADMIN, data={"csrf": "token", "action": action}).status_code == 403
+    assert not store.queue("rulesmap") and store.control("rulesmap")["mode"] == "active"
+
+
+def test_map_controls_are_independent(client, settings, store):
+    with client.session_transaction() as state:
+        state.update(username="admin", csrf="token")
+    info = client.get("/rules-map/api/selection").json
+    assert info["settings"] == ADMIN and "09:00" in info["when"]
+    assert client.post(ADMIN, data={"action": "pause"}).status_code == 400
+    now = time.time()
+    previous = get_schedule(settings, store, "obkat")
+
+    def send(action, **data):
+        return client.post(ADMIN, data=dict(action=action, csrf="token", **data))
+
+    tick(settings, store, now)
+    assert store.queue("rulesmap")[0]["due_at"] == next_daily_time("09:00", now)
+    assert send("schedule", run_time="25:10").status_code == 303
+    assert get_schedule(settings, store, "rulesmap")["run_time"] == "09:00"
+    assert send("schedule", run_time="17:05").status_code == 303
+    tick(settings, store, now)
+    assert store.queue("rulesmap")[0]["due_at"] == next_daily_time("17:05", now)
+    assert "17:05" in client.get("/rules-map/api/selection").json["when"]
+    assert send("pause").status_code == 303
+    assert send("build").status_code == 409
+    assert store.control("obkat")["mode"] == "active"
+    assert get_schedule(settings, store, "obkat") == previous
+    assert not store.get_state("service:monitor")
+    assert send("resume").status_code == 303
+    assert send("build").status_code == send("build").status_code == 303
+    assert len(store.queue("rulesmap")) == 2 and not ready_jobs(store, now + 86400)
+    with patch("toolforge_app.map_worker.run_build") as run:
+        tick(settings, store, time.time())
+        run.assert_called_once()
+        store.set_state("service:monitor", {"enabled": False})
+        tick(settings, store, time.time())
+        run.assert_called_once()
+    assert send("build").status_code == 409
+
+
+def test_map_retry_limit_and_next_deadline(settings, store):
+    now = time.time()
+    store.enqueue("manual", "full", now, processor="rulesmap")
+    with patch("toolforge_app.map_worker.run_build", side_effect=subprocess.TimeoutExpired("daily", 3600)):
+        with pytest.raises(subprocess.TimeoutExpired):
+            tick(settings, store, now)
+        retry = next(job for job in store.queue("rulesmap") if job["kind"] == "full")
+        assert retry["attempts"] == 1 and retry["due_at"] > now
+        with pytest.raises(subprocess.TimeoutExpired):
+            tick(settings, store, retry["due_at"])
+    assert not any(job["kind"] == "full" for job in store.queue("rulesmap"))
+    assert store.get_state("rulesmap:status")["stage"] == "error"

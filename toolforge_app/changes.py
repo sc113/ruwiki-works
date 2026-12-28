@@ -3,7 +3,7 @@ from datetime import datetime
 
 from .processors.obkat.report import title_month
 from .runtime import service_enabled
-from .schedules import get_schedule
+from .schedules import get_schedule, search_interval
 from .wiki import WikiError, timestamp
 
 OVERLAP = 90
@@ -25,6 +25,18 @@ def read_changes(wiki, start, end):
         if 'continue' not in result:
             break
         params.update(result['continue'])
+
+
+def check_changes(worker, now, stopped, retry):
+    """Один таймер для обеих подписок и внеочередных проверок."""
+    status = worker.store.get_state("changes:status", {})
+    request_id = worker.store.get_state("changes:request")
+    interval = search_interval(worker.settings, worker.store, "obkat")
+    if (now - status.get("through", 0) < interval and request_id == status.get("request")
+            and stopped == status.get("stopped") and not retry):
+        return False
+    poll_changes(worker, now, stopped, request_id)
+    return True
 
 
 def poll_changes(worker, now, stopped, request_id):
@@ -81,4 +93,6 @@ def overview(settings, store):
     schedule = get_schedule(settings, store, 'obkat')
     return dict(status=status, schedule=schedule, enabled=service_enabled(store, 'monitor'),
                 requested=store.get_state('changes:request') != status.get('request'),
-                retry=store.get_state('obkat:observer_retry'), rulesmap=store.get_state('rulesmap:status', {}))
+                retry=store.get_state('obkat:observer_retry'), rulesmap=store.get_state('rulesmap:status', {}),
+                map_time=get_schedule(settings, store, 'rulesmap')['run_time'],
+                map_paused=store.control('rulesmap')['mode'] != 'active')

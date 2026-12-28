@@ -77,3 +77,22 @@ class DailyTests(unittest.TestCase):
             self.assertEqual(state[daily.STATE]["stage"], "error")
             self.assertEqual(state[daily.STATE]["ack"], 11)
             self.assertEqual(gzip.decompress((live / "index.html.gz").read_bytes()), html(2))
+
+    def test_manual_run_same_day_and_pause_before_publication(self):
+        state = {daily.STATE: {"stage": "ok", "day": "today", "started": 10, "ack": 2}}
+        store = Mock(get_state=state.get, set_state=state.__setitem__)
+        daily.publish(self.home / "live", html(1))
+        jobs = [{"due_at": 20}]
+        target = self.home / "new.jsonl"
+        target.touch()
+        with patch.object(wiki_api, "before_request"), patch("daily.refresh", return_value=target) as scan, \
+                patch("bundle.render", return_value=html(2).decode()), patch("build.build") as build:
+            build.return_value = dict(pages=[0] * 1500, projects=30)
+            paused = Mock(side_effect=[True, False])
+            self.assertFalse(daily.update(store, self.home, "today", Mock(), paused, jobs=jobs))
+            self.assertEqual(state[daily.STATE]["stage"], "paused")
+            self.assertEqual(gzip.decompress((self.home / "live/index.html.gz").read_bytes()), html(1))
+            self.assertTrue(daily.update(store, self.home, "today", Mock(), lambda: True, jobs=jobs))
+            self.assertEqual(gzip.decompress((self.home / "live/index.html.gz").read_bytes()), html(2))
+            self.assertTrue(daily.update(store, self.home, "today", Mock(), lambda: True, jobs=jobs))
+            self.assertEqual(scan.call_count, 2)

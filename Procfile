@@ -4,4 +4,4 @@ monitor: python -u -m toolforge_app worker --task monitor
 setup-db: python -u -m toolforge_app init-db
 health-executor: python -m toolforge_app check-health executor
 health-monitor: python -m toolforge_app check-health monitor
-rulesmap-update: python -u rules-map/daily.py
+rulesmap-update: python -u -m toolforge_app.map_worker

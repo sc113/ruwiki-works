@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}">
+  <title>Настройки и задания · Карта правил</title>
+  <link rel="stylesheet" href="{{ url_for('map_admin.static', filename='settings.css') }}">
+</head>
+<body>
+  {% macro csrf() -%}<input type="hidden" name="csrf" value="{{ csrf_token() }}">{%- endmacro %}
+  <header>
+    <a href="{{ url_for('rules_map') }}">← Карта правил</a>
+    <form method="post" action="{{ url_for('logout') }}">{{ csrf() }}{{ actor }}<button>Выйти</button></form>
+  </header>
+  <main>
+    <h1>Настройки и задания</h1>
+    {% for message in get_flashed_messages() %}<p role="status">{{ message }}</p>{% endfor %}
+    <section>
+      <div class="row"><h2>Сборка карты</h2><a href="{{ url_for('map_admin.settings_page') }}">Обновить статус</a></div>
+      <p class="status">
+        {% if paused %}На паузе
+        {% elif not active %}Общий монитор выключен
+        {% elif not online %}Нет свежего сигнала от исполнителя
+        {% elif running %}Идёт сборка
+        {% elif manual %}Ручная сборка в очереди
+        {% elif status.stage == 'error' %}Ошибка сборки. На карте остался предыдущий снимок.
+        {% else %}Ожидает запуска{% endif %}
+      </p>
+      <dl>
+        <dt>Последняя публикация</dt><dd>{{ status.last_ok|localtime }}{% if status.count %} · {{ status.count }} стр.{% endif %}</dd>
+        <dt>Ближайшая плановая сборка</dt><dd>{{ daily|localtime if active else 'Приостановлена' }}</dd>
+        {% if manual %}<dt>Ручной запуск</dt><dd>{{ manual.due_at|localtime }}</dd>{% endif %}
+        <dt>Проверка изменений</dt><dd>{{ changes.through|localtime }}</dd>
+        <dt>Страниц для сверки</dt><dd>{{ pending }}</dd>
+      </dl>
+      <form method="post">
+        {{ csrf() }}
+        <button class="primary" name="action" value="build" {% if not active or manual or running %}disabled{% endif %}>Собрать сейчас</button>
+        <button name="action" value="{{ 'resume' if paused else 'pause' }}">{{ 'Возобновить' if paused else 'Поставить на паузу' }}</button>
+      </form>
+      <p>Пауза действует только на сборку карты. Общая лента изменений продолжает накапливать страницы для проверки.</p>
+    </section>
+    <section>
+      <h2>Расписание</h2>
+      <form method="post">
+        {{ csrf() }}
+        <label for="clock">Ежедневно в</label>
+        <input id="clock" type="time" name="run_time" value="{{ clock }}" required> МСК
+        <button name="action" value="schedule">Сохранить</button>
+      </form>
+      <p>Ручная сборка не меняет расписание. Время на странице указано по Москве.</p>
+    </section>
+    <section>
+      <h2>Ручной отбор</h2>
+      <p>Добавлено вручную — {{ included }}. Исключено — {{ excluded }}. Изменения применяются при следующей сборке.</p>
+      <a href="{{ url_for('rules_map', _anchor='exclusions') }}">Открыть список исключений →</a>
+    </section>
+  </main>
+</body>
+</html>

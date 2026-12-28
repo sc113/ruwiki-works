@@ -16,3 +16,11 @@
   mount: all
   mem: 256Mi
   emails: onfailure
+- name: rulesmap-update
+  image: python3.13
+  command: bash /data/project/TOOL_NAME/www/python/src/deploy/worker.sh rulesmap
+  continuous: true
+  mount: all
+  mem: 1Gi
+  cpu: 1
+  emails: onfailure

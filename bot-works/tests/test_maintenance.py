@@ -10,7 +10,8 @@ from toolforge_app.overview import build_overview
 from toolforge_app.processors.maintenance.config import defaults, fields, form_value, get_config
 from toolforge_app.processors.maintenance.history import History, template_occurrences
 from toolforge_app.processors.maintenance.inventory import refresh_inventory, report, scan
-from toolforge_app.processors.maintenance.service import InventoryMonitor, MaintenanceWorker, MOSCOW, next_daily
+from toolforge_app.processors.maintenance.service import InventoryMonitor, MaintenanceWorker, next_daily
+from toolforge_app.schedules import MOSCOW
 from toolforge_app.processors.maintenance.transform import update_dates, update_rq
 from toolforge_app.web import create_app
 from toolforge_app.wiki import Revision, WikiClient, WikiError

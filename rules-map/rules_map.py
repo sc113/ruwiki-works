@@ -10,9 +10,11 @@ import zlib
 from pathlib import Path
 from threading import Lock
 
-from flask import Response, abort, jsonify, redirect, request, session, url_for
+from flask import Response, abort, jsonify, redirect, request, url_for
 
-from .auth import authenticated_admin, csrf_token
+from .auth import csrf_token
+from .map_settings import admin, owner
+from .changes import overview
 from .bundle import SITE, render
 
 SELECTION = "rulesmap:selection"
@@ -44,6 +46,7 @@ def prepare(data):
 
 
 def register_map(app):
+    app.register_blueprint(admin)
     home = os.environ.get("TOOL_DATA_DIR")
     if home:
         live = Path(home) / "rulesmap" / "live"
@@ -72,9 +75,6 @@ def register_map(app):
                 abort(503, "Снимок карты пока недоступен.")
             return current
 
-    def owner():
-        return authenticated_admin() and not session.get("admin_preview")
-
     @app.get("/rules-map", strict_slashes=False)
     def rules_map():
         if not home and not sources[0].is_file():
@@ -96,19 +96,15 @@ def register_map(app):
         response.add_etag()
         return response.make_conditional(request)
 
-    @app.get("/rules-map/admin", strict_slashes=False)
-    def rules_map_admin():
-        if owner():
-            return redirect(url_for("rules_map"))
-        if session.get("username") or not app.extensions["settings"].admin_username:
-            abort(403)
-        return redirect(url_for("map_login"))
-
     @app.get("/rules-map/api/selection")
     def rules_map_selection():
         if not owner():
             return jsonify(admin=False)
-        return jsonify(admin=True, csrf=csrf_token(), choices=store.get_state(SELECTION, {}))
+        state = overview(app.extensions["settings"], store)
+        when = ("Автосборка приостановлена" if state["map_paused"] or not state["enabled"]
+                else f"Сборка карты ежедневно в {state['map_time']} МСК")
+        return jsonify(admin=True, csrf=csrf_token(), choices=store.get_state(SELECTION, {}),
+                       settings=url_for("map_admin.settings_page"), when=when)
 
     @app.post("/rules-map/api/selection")
     def rules_map_update():

@@ -47,15 +47,19 @@ def publish(live, html):
     temp.replace(current)
 
 
-def update(store, home, day, renew, enabled):
+def update(store, home, day, renew, enabled, *, jobs=()):
     import build
     import bundle
     import collect
     import wiki_api
 
     last = store.get_state(STATE, {})
-    if last.get("day") == day or not enabled():
-        return
+    if not enabled():
+        return False
+    if not jobs and last.get("day") == day:
+        return False
+    if jobs and last.get("stage") == "ok" and all(job["due_at"] <= last.get("started", 0) for job in jobs):
+        return True
     # Подтверждать только события, известные до начала сборки.
     cursor = store.get_state("changes:status", {}).get("latest", 0)
     pending = store.get_state("changes:pending", {})
@@ -66,6 +70,7 @@ def update(store, home, day, renew, enabled):
         nonlocal next_check
         if time.monotonic() >= next_check:
             renew()
+            store.set_state("rulesmap:heartbeat", time.time())
             if not enabled():
                 raise InterruptedError("Monitor paused")
             next_check = time.monotonic() + 60
@@ -91,8 +96,10 @@ def update(store, home, day, renew, enabled):
         store.set_state(STATE, dict(stage="ok", started=start, last_ok=time.time(), count=count,
                                    day=day, ack=max(last.get("ack", 0), cursor)))
         print(f"Published {count} pages in {time.time() - start:.1f}s", flush=True)
+        return True
     except InterruptedError:
         store.set_state(STATE, dict(last, stage="paused"))
+        return False
     except Exception:
         store.set_state(STATE, dict(last, stage="error", started=start))
         raise
@@ -101,20 +108,31 @@ def update(store, home, day, renew, enabled):
 def main():
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     from toolforge_app.config import Settings
-    from toolforge_app.runtime import service_enabled
+    from toolforge_app.map_worker import SLUG, enabled
     from toolforge_app.storage import Store
 
     settings = Settings.from_env()
     store = Store(settings.database_url)
     home = Path(os.environ["TOOL_DATA_DIR"]) / "rulesmap"
+    home.mkdir(mode=0o700, exist_ok=True)
     day = datetime.now(settings.zone).date().isoformat()
     with store.worker_lease(processor="rulesmap-daily") as renew:
         if not renew:
-            raise RuntimeError("Update already running")
+            return
+        control = store.control(SLUG)
+        jobs = [job for job in store.queue(SLUG) if job["due_at"] <= time.time()]
+        if not jobs:
+            return
+
+        def active():
+            return enabled(store) and store.control(SLUG)["generation"] == control["generation"]
+
         with TemporaryDirectory(dir=home) as cache:
             os.environ["RULESMAP_CACHE"] = cache
             os.environ.pop("PYWIKIBOT_DIR", None)
-            update(store, home, day, renew, lambda: service_enabled(store, "monitor"))
+            if update(store, home, day, renew, active, jobs=jobs):
+                for job in jobs:
+                    store.acknowledge(job)
 
 
 if __name__ == "__main__":

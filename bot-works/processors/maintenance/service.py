@@ -5,7 +5,7 @@ import time
 import mwparserfromhell
 
 from ...wiki import RUN_ERRORS, WikiClient, WikiError, bot_edit_block, require_bot_permission
-from ..daily_worker import DailyWorker, Controlled, MOSCOW
+from ..daily_worker import DailyWorker, Controlled
 from ...schedules import next_daily_time, search_interval
 from ...run_statistics import report_changes, report_snapshot
 from ...edit_comments import dates_comment, rq_comment, unwrap_comment, fit_comment

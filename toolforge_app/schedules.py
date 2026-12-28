@@ -7,9 +7,18 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from .processors import get_task
+from .processors import Task, get_task
 
 MOSCOW = ZoneInfo("Europe/Moscow")
+
+
+# Сборка карты использует тот же календарь, но не попадает в очередь википравок.
+MAP_TASK = Task("rulesmap", "rulesmap", "Сборка карты", "Обновление снимка", True, ("daily",),
+                daily_time="09:00", search_minutes=None)
+
+
+def scheduled_task(slug):
+    return MAP_TASK if slug == MAP_TASK.slug else get_task(slug)
 
 
 @dataclass(frozen=True)
@@ -36,7 +45,7 @@ TIMERS = {
 
 
 def timer_definitions(slug):
-    task = get_task(slug)
+    task = scheduled_task(slug)
     if not task or not task.schedules:
         return []
     definitions = [TIMERS['search']] if task.search_minutes is not None else []
@@ -52,15 +61,15 @@ def get_schedule(settings, store, slug):
     result = {}
     for timer in timer_definitions(slug):
         if timer.kind == 'search':
-            default = max(1, settings.poll_seconds // 60) if slug == 'obkat' else get_task(slug).search_minutes
+            default = max(1, settings.poll_seconds // 60) if slug == 'obkat' else scheduled_task(slug).search_minutes
         elif timer.kind == 'weekday':
             default = 0
         elif timer.kind == 'month_end' and slug != 'obkat':
-            default = get_task(slug).month_end_time
+            default = scheduled_task(slug).month_end_time
         elif timer.kind in {'after_edit', 'month_end'}:
             default = getattr(settings, timer.default)
         else:
-            default = get_task(slug).daily_time
+            default = scheduled_task(slug).daily_time
         result[timer.key] = saved.get(timer.key, default)
     return result
 
@@ -142,22 +151,42 @@ def next_weekly_time(value, weekday, now, zone=MOSCOW):
     return candidate.timestamp()
 
 
-def next_task_time(settings, store, slug, now):
-    task = get_task(slug)
+def recurring_deadlines(settings, store, slug, now):
+    kinds = scheduled_task(slug).schedules
     schedule = get_schedule(settings, store, slug)
-    due = []
-    if 'daily' in task.schedules:
-        due.append(next_daily_time(schedule['run_time'], now))
-    if 'weekly' in task.schedules:
-        due.append(next_weekly_time(schedule['run_time'], schedule['weekday'], now))
-    if 'monthly' in task.schedules:
-        due.append(monthly_time(schedule['run_time'], now))
-    if 'month_end' in task.schedules:
-        due.append(next_month_end_time(schedule['month_end_time'], now))
-    return min(due) if due else None
+    due = {}
+    if "daily" in kinds:
+        due["daily"] = next_daily_time(schedule["run_time"], now)
+    if "weekly" in kinds:
+        due["weekly"] = next_weekly_time(schedule["run_time"], schedule["weekday"], now)
+    if "monthly" in kinds:
+        due["monthly"] = monthly_time(schedule["run_time"], now)
+    if "month_end" in kinds:
+        due["month_end"] = next_month_end_time(schedule["month_end_time"], now)
+        if due.get("weekly") == due["month_end"]:
+            del due["weekly"]
+    return due
+
+
+def schedule_recurring(settings, store, slug, now):
+    """Поставить ближайшие регулярные задания без дублирования и потери просроченных."""
+    if store.control(slug)["mode"] == "stopped":
+        return
+    if not store.get_state(slug + ":schedule_started_at"):
+        store.set_state(slug + ":schedule_started_at", now)
+    queued = {job["kind"] for job in store.queue(slug)}
+    for kind, due in recurring_deadlines(settings, store, slug, now).items():
+        if kind not in queued:
+            date = datetime.fromtimestamp(due, MOSCOW).date().isoformat()
+            store.enqueue(kind + ":" + date, kind, due, processor=slug)
+
+
+def next_task_time(settings, store, slug, now):
+    return min(recurring_deadlines(settings, store, slug, now).values(), default=None)
+
 
 def previous_task_time(settings, store, slug, now):
-    task = get_task(slug)
+    task = scheduled_task(slug)
     schedule = get_schedule(settings, store, slug)
     due = []
     if 'daily' in task.schedules:

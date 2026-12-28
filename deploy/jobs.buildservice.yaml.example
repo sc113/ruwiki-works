@@ -17,3 +17,11 @@
   mount: all
   mem: 256Mi
   emails: onfailure
+- name: rulesmap-update
+  image: tool-TOOL_NAME/tool-TOOL_NAME:latest
+  command: rulesmap-update
+  continuous: true
+  mount: all
+  mem: 1Gi
+  cpu: 1
+  emails: onfailure

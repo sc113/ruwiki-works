@@ -31,11 +31,13 @@
     </form>
     {% if changes.retry %}<p class="connection-error">Повтор проверки {{ changes.retry.due_at|localtime }}</p>{% endif %}
     <p class="connection-note">Событий за последнюю проверку — {{ changes.status.events|default(0) }}. Затронуто месячных страниц <a href="{{ url_for('task_page', slug='obkat') }}">ОБКАТ</a> — {{ changes.status.months|default(0) }}. Пауза после правки — {{ changes.schedule.quiet_minutes }} мин.</p>
-    <p class="connection-note"><a href="/rules-map">Карта правил</a> · ежедневно в 09:00 МСК · последняя публикация {{ changes.rulesmap.last_ok|localtime }}
+    <p class="connection-note"><a href="/rules-map">Карта правил</a> · ежедневно в {{ changes.map_time }} МСК · последняя публикация {{ changes.rulesmap.last_ok|localtime }}
       {% if changes.rulesmap.count %} · {{ changes.rulesmap.count }} стр.{% endif %}
       {% if not changes.enabled %} · обновление выключено вместе с монитором
+      {% elif changes.map_paused %} · сборка на паузе
       {% elif changes.rulesmap.stage == 'error' %}<strong class="connection-error">Ошибка обновления</strong>
       {% elif changes.rulesmap.stage == 'building' %} · идёт сборка{% endif %}
+      {% if not preview_admin %} · <a href="/rules-map/admin">Настройки и задания карты</a>{% endif %}
     </p>
   </div>
 </section>
