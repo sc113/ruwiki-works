@@ -99,13 +99,14 @@ def test_month_end_predicts_moscow_time_and_handles_year_rollover(settings):
 def test_overview_separates_live_search_from_disabled_automatic_execution(settings, store, wiki):
     import time
     now = time.time()
+    boundary = int(now) // 300 * 300
     store.set_state('service:executor', {'enabled': False})
     store.set_state('monitor_heartbeat', now)
-    store.set_state('last_poll', now - 100)
+    store.set_state('last_poll', boundary + 18)
     store.enqueue('page:example', 'page', now - 1000, title=wiki.title)
     card = build_overview(settings, store, now)['cards'][0]
     assert card['search_online'] and card['search_status'] == 'Поиск работает'
-    assert card['next_search'] == now + 200
+    assert card['next_search'] == boundary + 300
     assert card['status_label'] == 'Обработка выключена' and not card['automatic_enabled']
     client = create_app(settings, store).test_client()
     for path in ('/', '/processors/obkat'):

@@ -10,6 +10,8 @@ from zoneinfo import ZoneInfo
 from .processors import Task, get_task
 
 MOSCOW = ZoneInfo("Europe/Moscow")
+# Начало недели по Москве. Общая точка отсчёта сохраняет шаг и для интервалов длиннее суток.
+POLL_ORIGIN = int(datetime(1970, 1, 5, tzinfo=MOSCOW).timestamp())
 
 
 # Сборка карты использует тот же календарь, но не попадает в очередь википравок.
@@ -76,6 +78,12 @@ def get_schedule(settings, store, slug):
 
 def search_interval(settings, store, slug):
     return get_schedule(settings, store, slug)['search_minutes'] * 60
+
+
+def next_change_poll(last, interval):
+    """Ближайшая отметка расписания после успешного опроса. Интервал в секундах."""
+    elapsed = (int(last) - POLL_ORIGIN) // interval
+    return POLL_ORIGIN + (elapsed + 1) * interval
 
 
 def schedule_fields(settings, store, slug):

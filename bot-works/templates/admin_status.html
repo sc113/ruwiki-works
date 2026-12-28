@@ -11,7 +11,7 @@
 <section class="connection-panel" id="changes" aria-labelledby="changes-heading">
   <div class="connection-heading">
     <div><h2 id="changes-heading">Общий монитор изменений</h2>
-      <p>ОБКАТ и карта правил · последняя проверка {{ changes.status.through|localtime }}</p>
+      <p>ОБКАТ и карта правил · последняя проверка {{ changes.status.through|localtime('%d.%m.%Y, %H:%M:%S') }}</p>
     </div>
     <form method="post" action="{{ url_for('changes_control') }}">
       <input type="hidden" name="csrf" value="{{ csrf_token() }}">

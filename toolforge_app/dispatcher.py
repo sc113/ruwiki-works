@@ -1,5 +1,6 @@
 """Serial executor and independent read-only observation of deadlines."""
 import time
+from threading import Thread
 
 from .worker import Worker
 from .processors.maintenance import TASK_SLUGS
@@ -91,6 +92,7 @@ class Monitor:
     def __init__(self, settings, store):
         self.settings, self.store = settings, store
         self.obkat = Worker(settings, store, shared_monitor=True)
+        self.obkat.outer_renew = self._heartbeat
         self.inventory = InventoryMonitor(settings, store)
         self.translations = TranslationMonitor(settings, store)
         self.sections = SectionMonitor(settings, store)
@@ -103,27 +105,29 @@ class Monitor:
                            + [ProjectWorker(settings, store), UserscriptStatsWorker(settings, store)])
 
     def tick(self):
+        self._watch_changes()
+        self._scan()
+
+    def _heartbeat(self):
+        self.store.set_state('monitor_heartbeat', time.time())
+        if not service_enabled(self.store, 'monitor'):
+            raise ObservationPaused()
+
+    def _watch_changes(self):
+        if service_enabled(self.store, 'monitor'):
+            self.obkat.watch(time.time())
+
+    def _scan(self):
         if not self.store.get_state('monitor_started_at'):
             self.store.set_state('monitor_started_at', time.time())
-        def heartbeat():
-            self.store.set_state('monitor_heartbeat', time.time())
-            if not service_enabled(self.store, 'monitor'):
-                raise ObservationPaused()
         self.store.set_state('monitor_heartbeat', time.time())
         if not service_enabled(self.store, 'monitor'):
             system_status(self.settings, self.store)
             return
-        for monitor in (self.inventory, self.translations, self.sections, self.categories, self.projects):
-            monitor.outer_renew = heartbeat
-        previous_renew = self.obkat.outer_renew
-        self.obkat.outer_renew = heartbeat
-        try:
-            self.obkat.watch(time.time())
-        finally:
-            self.obkat.outer_renew = previous_renew
         for monitor, slugs in ((self.inventory, TASK_SLUGS), (self.translations, TRANSLATION_TASKS),
                                (self.sections, SECTION_TASKS), (self.categories, CATEGORY_TASKS), (self.projects, ('projects',))):
             try:
+                monitor.outer_renew = self._heartbeat
                 monitor.tick()
             except ObservationPaused:
                 return
@@ -137,13 +141,20 @@ class Monitor:
         self.store.set_state("monitor_heartbeat", time.time())
         system_status(self.settings, self.store)
 
-    def forever(self):
+    @staticmethod
+    def _repeat(action, *, align=False):
         while True:
             try:
-                self.tick()
+                action()
             except ObservationPaused:
                 pass
             except Exception:
                 import traceback
                 traceback.print_exc()
-            time.sleep(5)
+            # Просыпаться в том числе в нулевую секунду каждой минуты.
+            time.sleep(5 - time.time() % 5 if align else 5)
+
+    def forever(self):
+        # Долгая сверка категорий не должна задерживать общий опрос ОБКАТ и карты.
+        Thread(target=self._repeat, args=(self._scan,), name="inventory", daemon=True).start()
+        self._repeat(self._watch_changes, align=True)

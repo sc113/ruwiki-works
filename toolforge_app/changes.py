@@ -3,7 +3,7 @@ from datetime import datetime
 
 from .processors.obkat.report import title_month
 from .runtime import service_enabled
-from .schedules import get_schedule, search_interval
+from .schedules import get_schedule, next_change_poll, search_interval
 from .wiki import WikiError, timestamp
 
 OVERLAP = 90
@@ -32,7 +32,8 @@ def check_changes(worker, now, stopped, retry):
     status = worker.store.get_state("changes:status", {})
     request_id = worker.store.get_state("changes:request")
     interval = search_interval(worker.settings, worker.store, "obkat")
-    if (now - status.get("through", 0) < interval and request_id == status.get("request")
+    last = status.get("through")
+    if (last and now < next_change_poll(last, interval) and request_id == status.get("request")
             and stopped == status.get("stopped") and not retry):
         return False
     poll_changes(worker, now, stopped, request_id)

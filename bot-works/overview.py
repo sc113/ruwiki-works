@@ -5,7 +5,7 @@ import time
 from .processors import TASKS, PROCESSOR_GROUPS, Processor, get_processor
 from .processors.obkat.service import report as obkat_report
 from .processors.daily import TASK_SLUGS as DAILY_TASKS, get_config, report as daily_report
-from .schedules import get_schedule, schedule_fields, next_task_time, next_month_end_time
+from .schedules import get_schedule, schedule_fields, next_task_time, next_month_end_time, next_change_poll
 from .execution import ready_jobs
 from .runtime import execution_settings, service_enabled
 from .health import component_health
@@ -81,6 +81,10 @@ def build_overview(settings, store, now=None):
             labels['paused'] = 'Обработка выключена'
         last_search = report['latest_check'] if maintenance else store.get_state('last_poll')
         search_enabled = task.search_minutes is not None and monitor['enabled'] and mode != 'stopped'
+        next_search = None
+        if last_search and search_enabled:
+            interval = schedule['search_minutes'] * 60
+            next_search = next_change_poll(last_search, interval) if task.slug == 'obkat' else last_search + interval
         search_online = search_enabled and monitor['online'] and not (
             store.get_state(prefix + 'monitor_error') if maintenance else store.get_state('worker_error'))
         search_status = ('Поиск остановлен' if mode == 'stopped' else 'Поиск выключен' if not monitor['enabled']
@@ -95,7 +99,7 @@ def build_overview(settings, store, now=None):
             "queue_position": position, "progress": progress,
             "schedule": schedule, "schedule_fields": schedule_fields(settings, store, task.slug),
             "last_search": last_search,
-            "next_search": last_search + schedule['search_minutes'] * 60 if last_search and search_enabled else None,
+            "next_search": next_search,
             "search_status": search_status, "search_online": search_online,
             "automatic_enabled": service_enabled(store, 'executor'),
             "manual_next": bool(next_job and store.run_request(job_key=next_job['key'])),
