@@ -144,7 +144,7 @@ function createSelection(data, fullTitle) {
     const catalog = document.createElement('a');
     catalog.href = '/';
     catalog.textContent = 'ruwiki works';
-    document.querySelector('footer .credit').before(catalog);
+    document.querySelector('footer .credit').prepend(catalog);
     fetch(api,{cache:'no-store',credentials:'same-origin'})
       .then(response => response.ok ? response.json() : {admin:false})
       .then(activate).catch(() => {});
