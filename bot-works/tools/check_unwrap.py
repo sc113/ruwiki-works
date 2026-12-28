@@ -2,7 +2,7 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from toolforge_app.config import Settings
 from toolforge_app.storage import Store
 from toolforge_app.wiki import WikiClient, Revision
