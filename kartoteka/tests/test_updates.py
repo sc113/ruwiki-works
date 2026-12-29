@@ -9,6 +9,29 @@ from kartoteka.snapshot import Snapshot
 
 
 class UpdateTests(TestCase):
+    def test_background_index_is_reused_and_tracks_new_snapshots(self):
+        source = {"P18": {"label": "Изображение"}}
+        with (
+            patch.object(service, "property_search", None),
+            patch.object(service.property_cache, "read", return_value=(source, 1, False)) as read,
+            patch.object(service.catalog_cache, "read", return_value=(None, None, True)),
+            patch.object(service.external_links_cache, "read"),
+            patch.object(service, "PropertySearch", wraps=service.PropertySearch) as build,
+        ):
+            service.refresh_shared_data()
+            build.assert_called_once_with(source)
+            client = service.app.test_client()
+            query = {"mode": "free", "terms": ["P18"]}
+            url = "/api/properties/search"
+            self.assertEqual(client.post(url, json=query).json["properties"][0]["label"], "Изображение")
+            service.refresh_shared_data()
+            build.assert_called_once()
+            read.return_value = ({"P18": {"label": "Фото"}}, 2, False)
+            self.assertEqual(client.post(url, json=query).json["properties"][0]["label"], "Фото")
+            self.assertEqual(build.call_count, 2)
+            read.return_value = (None, None, True)
+            self.assertEqual(client.post(url, json=query).status_code, 503)
+
     def test_manual_refresh_does_not_change_automatic_interval(self):
         fetch = Mock(return_value={"value": 1})
         with TemporaryDirectory() as temp, ThreadPoolExecutor(max_workers=1) as pool, patch("kartoteka.snapshot.time.time") as clock:
@@ -40,8 +63,8 @@ class UpdateTests(TestCase):
             patch.object(service.property_cache, "read", return_value=(index, None, False)),
         ):
             client = service.app.test_client()
-            stamp = service.save_rating(service.scan_key(info), "result",
-                                        {"properties": [{"id": "P50", "items": 5, "label": "Старое"}]})
+            saved = {"properties": [{"id": "P50", "items": 5, "label": "Старое"}]}
+            stamp, _ = service.save_rating(service.scan_key(info), "result", saved)
             status = client.get("/api/updates?title=Книга").get_json()
             for key in ("properties", "external", "catalog", "checks", "counts"):
                 self.assertEqual(status[key]["autoInterval"], 7 * 86400)

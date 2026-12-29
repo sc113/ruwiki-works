@@ -93,6 +93,15 @@ class PopularCardsTests(unittest.TestCase):
                 "page": "Шаблон:Персона", "project": "ru.wikipedia.org", "namespaces": "0",
             })
 
+    def test_popular_snapshot_only_reads_requested_titles_across_batches(self):
+        names = [f"Имя {i}" for i in range(510)] + ["Д'Артаньян"]
+        with TemporaryDirectory() as temp, patch.dict(service.app.config, POPULAR_DB=Path(temp) / "counts.db"):
+            service.store_card_checks((name, 1, "failed") for name in [*names, "Лишний"])
+            self.assertEqual(service.popular_snapshot([])["parseFailed"], [])
+            result = service.popular_snapshot([*names, names[0]])
+            self.assertCountEqual(result["parseFailed"], names)
+            self.assertEqual(result["counts"], {})
+
     def test_template_and_redirect_have_separate_cached_direct_and_total_counts(self):
         with (
             TemporaryDirectory() as temp,
@@ -235,7 +244,7 @@ class StoredRatingTests(unittest.TestCase):
               patch.dict(service.app.config, RATING_DB=Path(temp) / "ratings.db", POPULAR_DB=Path(temp) / "popular.db"),
               patch.object(service, "JOBS", {"old": {"expires": 0}, "active": {"state": "running"}})):
             progress = {"qids": [f"Q{i}" for i in range(1, 2001)], "completed": 0}
-            stamp = service.save_rating("a", "checkpoint", progress)
+            stamp, _ = service.save_rating("a", "checkpoint", progress)
             progress["completed"] = 1000
             with patch.object(service.time, "time", return_value=stamp + 3600), patch.object(service, "pack", wraps=service.pack) as pack:
                 service.save_rating("a", "checkpoint", progress)
@@ -259,6 +268,31 @@ class StoredRatingTests(unittest.TestCase):
             service.save_rating("a", "result", result)
             self.assertLess(len(service.pack(result)), len(json.dumps(result)) // 2)
             self.assertEqual(service.read_rating("a", "result")[0], result)
+
+    def test_completed_job_keeps_its_compressed_result_after_rescan(self):
+        info = {"pageid": 2, "revision": 31, "title": "Шаблон:Книга", "redirects": []}
+        job_id = str(service.uuid4())
+        key = service.scan_key(info)
+        result = {"articles": 10, "properties": [{"id": "P50", "items": 5}]}
+        with (
+            TemporaryDirectory() as temp,
+            patch.dict(service.app.config, RATING_DB=Path(temp) / "rating.db"),
+            patch.object(service, "JOBS", {job_id: {"key": key}}),
+            patch.object(service, "cached_inclusions", return_value=(10, 10, 0)),
+            patch.object(service, "scan", return_value=result),
+        ):
+            service.execute_scan(job_id, info, False)
+            job = service.JOBS[job_id]
+            self.assertNotIn("result", job)
+            self.assertEqual(job["payload"], service.pack(result))
+            service.save_rating(key, "result", {"articles": 11, "properties": []})
+            client = service.app.test_client()
+            status = client.get("/api/scan/" + job_id).json
+            self.assertEqual(status["state"], "done")
+            self.assertEqual(status["result"], result)
+            self.assertNotIn("payload", status)
+            job["expires"] = 0
+            self.assertEqual(client.get("/api/scan/" + job_id).status_code, 404)
 
     def test_rejects_unrelated_or_unsupported_scans(self):
         client = service.app.test_client()
@@ -296,7 +330,7 @@ class StoredRatingTests(unittest.TestCase):
             client = service.app.test_client()
             key = service.scan_key(info)
             result = {"articles": 4, "items": 4, "properties": [], "sources": []}
-            stamp = service.save_rating(key, "result", result)
+            stamp, _ = service.save_rating(key, "result", result)
             data = {"title": "Книга", "revision": 31}
             self.assertEqual(client.get("/api/rating?title=Книга&revision=31").json["result"], result)
             self.assertEqual(client.post("/api/scan", json=data).json, {"result": result, "checkedAt": stamp})

@@ -10,6 +10,7 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from hashlib import sha256
+from itertools import batched
 from pathlib import Path
 from threading import BoundedSemaphore, Lock, Thread
 from uuid import uuid4
@@ -117,14 +118,26 @@ def wiki_busy(error):
     return jsonify(error=str(error)), error.status, {"Retry-After": str(error.retry_after)}
 
 
+def current_property_search():
+    global property_search
+    with PROPERTY_SEARCH_LOCK:
+        index, _, _ = property_cache.read(refresh=True)
+        if index is None:
+            return None
+        if property_search is None or property_search.source is not index:
+            property_search = PropertySearch(index)
+        return property_search
+
+
 def refresh_shared_data():
-    property_cache.read(refresh=True)
     external_links_cache.read(refresh=True)
     data, _, refreshing = catalog_cache.read(refresh=True)
     if data and not refreshing:
         candidates, titles = popular_window(data["popular"])
         classify_popular(candidates)
         requested_counts(titles, refresh=True)
+    # Build the index in the update thread before the first interactive search.
+    current_property_search()
 
 
 def auto_update():
@@ -273,13 +286,19 @@ def popular_window(ranked, limit=POPULAR_LIMIT):
     return ranked, checked
 
 
+def rows_for_titles(db, query, titles):
+    """Use the title index without exceeding SQLite's variable limit."""
+    for batch in batched(dict.fromkeys(titles), 500):
+        placeholders = ",".join("?" for _ in batch)
+        yield from db.execute(f"{query} WHERE title IN ({placeholders})", batch)
+
+
 def popular_snapshot(titles, max_age=AUTO_INTERVAL):
-    requested = set(titles)
     with closing(popular_db()) as db:
+        rows = rows_for_titles(db, "SELECT title, total, checked_at FROM inclusions", titles)
         counts = {title: {"articles": articles, "checkedAt": checked_at}
-                  for title, articles, checked_at in db.execute("SELECT title, total, checked_at FROM inclusions")
-                  if title in requested}
-        checked = {title: status for title, status in db.execute("SELECT title, status FROM card_checks") if title in requested}
+                  for title, articles, checked_at in rows}
+        checked = dict(rows_for_titles(db, "SELECT title, status FROM card_checks", titles))
         unsupported = [title for title, status in checked.items() if status == "unsupported"]
         failed = [title for title, status in checked.items() if status == "failed"]
     cutoff = time.time() - max_age
@@ -376,9 +395,9 @@ def popular_counts():
     return jsonify(snapshot), 202 if snapshot.get("state") == "loading" else 200
 
 
-def batch_status(titles, entries, interval, job=None, retry_after=0, *, auto_interval=AUTO_INTERVAL):
+def batch_status(db, table, titles, interval, job=None, retry_after=0, *, auto_interval=AUTO_INTERVAL):
     # The oldest entry determines when this group first needs refreshing.
-    stamps = dict(entries)
+    stamps = dict(rows_for_titles(db, f"SELECT title, checked_at FROM {table}", titles))
     oldest = min((stamps.get(title, 0) for title in titles), default=0) or None
     status = update_status(oldest, interval, auto_interval=auto_interval,
                            running=job is not None and job.is_alive(), retry_after=retry_after)
@@ -400,17 +419,15 @@ def updates(kind=None):
         return jsonify(error="Неизвестный набор данных."), 404
     result = {name: cache.status() for name, cache in caches.items()}
     with closing(popular_db()) as db:
-        result["counts"] = batch_status(titles, db.execute("SELECT title, checked_at FROM inclusions"),
-                                        HEAVY_INTERVAL, popular_job, popular_retry_after)
-        result["checks"] = batch_status(candidates, db.execute("SELECT title, checked_at FROM card_checks"),
-                                        HEAVY_INTERVAL, classification_job, classification_retry_after)
+        result["counts"] = batch_status(db, "inclusions", titles, HEAVY_INTERVAL, popular_job, popular_retry_after)
+        result["checks"] = batch_status(db, "card_checks", candidates, HEAVY_INTERVAL,
+                                        classification_job, classification_retry_after)
     title = request.args.get("title")
     if title:
         info = card_info(title)
         names = [template_name(item) for item in [info["title"], *info["redirects"]]]
         with closing(popular_db()) as db:
-            result["inclusions"] = batch_status(names, db.execute("SELECT title, checked_at FROM inclusions"),
-                                                LIGHT_INTERVAL, auto_interval=None)
+            result["inclusions"] = batch_status(db, "inclusions", names, LIGHT_INTERVAL, auto_interval=None)
         key = scan_key(info)
         with closing(rating_db()) as db:
             saved = db.execute("SELECT saved_at FROM ratings WHERE key=? AND kind='result' AND saved_at>?",
@@ -484,20 +501,15 @@ def documentation():
 
 @app.post("/api/properties/search")
 def search_properties():
-    global property_search
     data = request.get_json(silent=True)
     terms = data.get("terms") if isinstance(data, dict) else None
     mode = data.get("mode") if isinstance(data, dict) else None
     if not isinstance(terms, list) or not 1 <= len(terms) <= 12 or not all(
             isinstance(term, str) and 0 < len(term) <= 500 for term in terms) or mode not in ("names", "free"):
         return jsonify(error="Введите имя, описание или P-номер свойства."), 400
-    index, _, _ = property_cache.read(refresh=True)
-    if index is None:
+    search = current_property_search()
+    if search is None:
         return jsonify(error="Справочник свойств пока загружается. Повторите поиск чуть позже."), 503
-    with PROPERTY_SEARCH_LOCK:
-        if property_search is None or property_search.source is not index:
-            property_search = PropertySearch(index)
-        search = property_search
     return jsonify(properties=search.search(terms, free=mode == "free"))
 
 
@@ -576,7 +588,7 @@ def save_rating(key, kind, data):
         db.execute(insert, (key, kind, saved_at, payload))
         if kind == "result":
             db.execute("DELETE FROM ratings WHERE key=? AND kind IN ('checkpoint','qids')", (key,))
-    return saved_at
+    return saved_at, payload
 
 
 @app.get("/api/rating")
@@ -622,7 +634,7 @@ def execute_scan(job_id, info, resume):
                 app.logger.warning("Unable to estimate article count for %s: %s", info["title"], exc)
         result = scan(info, lambda info: update(progress=info), article_total, lambda: property_cache.read()[0],
                       resume=checkpoint, save=lambda data: save_rating(key, "checkpoint", data))
-        checked_at = save_rating(key, "result", result)
+        checked_at, payload = save_rating(key, "result", result)
     except WikiError as exc:
         try:
             resumable = has_checkpoint(key)
@@ -633,7 +645,7 @@ def execute_scan(job_id, info, resume):
         app.logger.exception("Scan failed for %s", info["title"])
         update(state="failed", error="Произошла ошибка при сканировании. Попробуйте ещё раз.", expires=time.monotonic() + TTL)
     else:
-        update(state="done", result=result, checkedAt=checked_at, expires=time.monotonic() + TTL)
+        update(state="done", payload=payload, checkedAt=checked_at, expires=time.monotonic() + TTL)
 
 
 @app.post("/api/scan")
@@ -674,5 +686,8 @@ def scan_status(job_id):
         active = JOBS.get(str(job_id))
         if not active or active.get("expires", float("inf")) < time.monotonic():
             return jsonify(error="Результат устарел. Запустите сканирование ещё раз."), 404
-        values = {key: active[key] for key in ("state", "progress", "result", "checkedAt", "error", "resumable") if key in active}
+        values = {key: active[key] for key in ("state", "progress", "checkedAt", "error", "resumable") if key in active}
+        payload = active.get("payload")
+    if payload is not None:
+        values["result"] = unpack(payload)
     return jsonify(values)
