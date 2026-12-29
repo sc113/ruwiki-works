@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="navy" x2=".65" y2="1">
+      <stop stop-color="#214477"/>
+      <stop offset=".62" stop-color="#102749"/>
+      <stop offset="1" stop-color="#0b1c39"/>
+    </linearGradient>
+    <radialGradient id="glint" cx=".23" cy="0" r=".65" gradientTransform="scale(1 .64)">
+      <stop stop-color="#c1b6ff" stop-opacity=".65"/>
+      <stop offset=".4" stop-color="#9677ff" stop-opacity=".34"/>
+      <stop offset="1" stop-color="#7853ef" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="edge" x2=".45" y2="1">
+      <stop stop-color="#d1c6ff"/>
+      <stop offset=".45" stop-color="#6989c0"/>
+      <stop offset="1" stop-color="#39527a"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="62" height="62" rx="15" fill="url(#navy)"/>
+  <rect x="1" y="1" width="62" height="62" rx="15" fill="url(#glint)" stroke="url(#edge)" stroke-width="1.5"/>
+  <g stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M31 49H19V15h16l8 8v8M35 15v8h8" stroke="#f1f5ff"/>
+    <path d="M26 29h10m-10 7h6m6 7h9m-4.5-4.5v9" stroke="#bdcaff"/>
+  </g>
+</svg>

@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="ru" data-root="{{ request.script_root }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Картотека — Русская Википедия</title>
+  <link id="site-icon" rel="icon" href="{{ url_for('static', filename='kartoteka-mark.svg') }}"
+        data-light-href="{{ url_for('static', filename='kartoteka-mark-light.png') }}">
+  <script src="{{ url_for('static', filename='theme.js') }}"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <script type="module" src="{{ url_for('static', filename='app.js') }}"></script>
+</head>
+<body{% if not request.args.get('template', '').strip() %} class="landing"{% endif %}>
+  <div class="landing-background" aria-hidden="true">
+    <div id="landing-shader" class="landing-shader"></div>
+  </div>
+  <header class="frame search-card">
+    <div class="search-glow aurora" aria-hidden="true"></div>
+    <div class="masthead">
+      <div class="brand-lockup">
+        <span class="mark" aria-hidden="true"></span>
+        <div class="brand-copy">
+          <h1><a class="brand" href="{{ request.script_root or '/' }}">Картотека</a></h1>
+          <p class="brand-description">Инструмент для сопровождения и расширения шаблонов-карточек</p>
+        </div>
+      </div>
+      <div class="masthead-controls">
+        {% if request.script_root %}
+        <a class="edition" href="/">ruwiki works ↗</a>
+        {% else %}
+        <span class="edition">Русская Википедия</span>
+        {% endif %}
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Включить светлую тему" data-tooltip="Включить светлую тему">
+          <svg class="theme-icon" aria-hidden="true" viewBox="0 0 24 24">
+            <g class="sun"><circle cx="12" cy="12" r="5.5"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></g>
+            <path class="moon" d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/>
+          </svg>
+        </button>
+        <button id="open-updates" class="theme-toggle" type="button" aria-label="Обновление данных" data-tooltip="Обновление данных" aria-haspopup="dialog" aria-controls="updates">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <ellipse cx="10" cy="4.25" rx="6.75" ry="2.5"/>
+            <path d="M3.25 4.25v11.5c0 1.38 3.02 2.5 6.75 2.5s6.75-1.12 6.75-2.5V4.25M3.25 10c0 1.38 3.02 2.5 6.75 2.5s6.75-1.12 6.75-2.5"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+    <section aria-label="Выбор шаблона">
+      <div class="search-lead">
+        <div class="hero-illustration" aria-hidden="true">
+          <div class="hero-card">
+            <div class="hero-card-header"><i></i><i></i></div>
+            <div class="hero-card-row"><i></i><i></i></div>
+            <div class="hero-card-row"><i></i><i></i></div>
+            <div class="hero-card-row"><i></i><i></i></div>
+          </div>
+          <div class="hero-properties"><i></i><i></i><i></i></div>
+        </div>
+        <div class="search-card-body">
+          <form id="search-form" class="search-form">
+            <div class="search-input">
+              <div class="search-label"><label for="title">Название шаблона</label><span id="catalog-total" class="catalog-total" hidden></span></div>
+              <input id="title" name="title" required maxlength="200" placeholder="Введите название карточки" autocomplete="off"
+                     role="combobox" aria-autocomplete="list" aria-controls="title-suggestions" aria-expanded="false">
+              <div id="title-suggestion-popup" class="title-suggestion-popup" hidden>
+                <ul id="title-suggestions" role="listbox" aria-label="Подсказки по названиям карточек"></ul>
+                <p id="title-suggestion-status" role="status" class="muted" hidden></p>
+              </div>
+            </div>
+            <button id="search" class="primary icon-button" type="submit"><svg class="search-icon" aria-hidden="true" viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="6.5"/><path d="m13.5 13.5 4.5 4.5"/></svg>Найти шаблон</button>
+          </form>
+          <p id="search-message" class="feedback" aria-live="polite" hidden></p>
+        </div>
+      </div>
+      <div class="popular-area">
+      <details id="popular" class="popular">
+        <summary>Самые используемые</summary>
+        <div class="popular-body">
+          <p id="popular-status" class="popular-meta" role="status" hidden></p>
+          <div id="popular-lists"></div>
+          <div id="popular-footer" class="popular-footer" hidden>
+            <label id="popular-filter-control" class="filter-chip" hidden>
+              <input id="popular-filter" type="checkbox" autocomplete="off" aria-controls="popular-lists">Показать неподходящие
+            </label>
+            <button id="popular-more" class="popular-button" type="button">Показать ещё 15</button>
+          </div>
+        </div>
+      </details>
+      <div class="popular-meta-line">
+        <button id="popular-refresh" type="button" data-tooltip="Обновить список шаблонов" aria-label="Обновить список шаблонов"><span class="refresh-icon" aria-hidden="true"></span></button>
+        <time id="popular-checked" hidden></time>
+      </div>
+      </div>
+    </section>
+    <section id="selection" class="selection" hidden aria-labelledby="selection-title">
+      <div class="selection-head">
+        <div class="selection-heading">
+          <h2 id="selection-title"><a id="selection-link" class="selection-title-link" target="_blank" rel="noopener noreferrer"></a></h2>
+          <a id="selection-inclusions" class="inclusion-count"></a>
+        </div>
+        <div class="selection-meta">
+          <span id="selection-total-inclusions" tabindex="0" data-tooltip="Прямые включения и включения через перенаправления">Всего …</span>
+          <time id="selection-meta" data-tooltip="Последнее изменение"></time>
+        </div>
+      </div>
+      <p id="redirects" class="redirects" hidden></p>
+      <div class="selection-actions">
+        <div class="draft-controls" role="group" aria-label="Рабочие версии">
+          <button id="source-nav" type="button" aria-controls="source-workspace" aria-expanded="false" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>
+            <span>Раскрыть код</span>
+          </button>
+          <button id="td-nav" type="button" aria-controls="td-workspace" aria-expanded="false" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3H8a3 3 0 0 0-3 3v3a3 3 0 0 1-3 3 3 3 0 0 1 3 3v3a3 3 0 0 0 3 3h1M15 3h1a3 3 0 0 1 3 3v3a3 3 0 0 0 3 3 3 3 0 0 0-3 3v3a3 3 0 0 1-3 3h-1"/></svg>
+            <span>Раскрыть TD</span>
+          </button>
+        </div>
+        <a id="documentation-link" class="selection-external" aria-label="Открыть документацию шаблона" target="_blank" rel="noopener noreferrer" hidden>doc<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24"><path d="M5 19 19 5M7 5h12v12"/></svg></a>
+        <button id="repair-tab" data-tooltip="Сверка кода, TemplateData, неизвестных параметров и примера в документации" type="button" class="review-button" aria-pressed="false" aria-controls="repair-workspace" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H5v15h14V5h-4 M9 3h6v4H9z M8 13l3 3 5-5"/></svg>
+          <span>Проверка карточки: <strong id="review-status" aria-live="polite">…</strong></span>
+        </button>
+      </div>
+      <p id="load-message" class="feedback" aria-live="polite" hidden></p>
+    </section>
+  </header>
+
+  <template id="table-width-template">
+    <button type="button" class="table-width-icon" data-table-width>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10h16M6 6l-4 4 4 4m8-8 4 4-4 4"/></svg>
+    </button>
+  </template>
+
+  <main class="frame workspace">
+    <nav id="analysis-toolbar" class="analysis-toolbar" aria-label="Разделы анализа" hidden>
+      <div id="workflow-tabs" class="workflow-tabs" role="group" aria-label="Работа с шаблоном">
+        <button id="new-tab" data-tooltip="Какие свойства часто встречаются у статей и ещё не добавлены в карточку" type="button" aria-pressed="true" aria-controls="new-workspace"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3l2.4 6.6L19 12l-6.6 2.4L10 21l-2.4-6.6L1 12l6.6-2.4z M19 2v6 M16 5h6"/></svg><span>Подбор новых параметров</span></button>
+        <button id="expand-tab" data-tooltip="Поиск свойств Викиданных для существующих полей карточки" type="button" aria-pressed="false" aria-controls="expand-workspace"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2 M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/></svg><span>Подключение параметров к Викиданным</span></button>
+      </div>
+    </nav>
+
+    <section id="source-workspace" class="source-workspace" hidden aria-labelledby="source-title">
+      <h2 id="source-title" class="sr-only">Код шаблона</h2>
+      <div class="source-toolbar">
+        <span id="source-version" class="muted">Исходный вики-текст</span>
+        <button id="undo-code" class="secondary" type="button" hidden>Отменить правку алиасов</button>
+        <button id="copy-source-code" class="secondary icon-button" type="button"><span class="copy-icon" aria-hidden="true"></span>Копировать весь код</button>
+      </div>
+      <p id="source-copy-message" class="feedback inset" aria-live="polite" hidden></p>
+      <pre id="source-text" tabindex="0" aria-label="Вики-текст шаблона"></pre>
+    </section>
+    <section id="td-workspace" class="source-workspace" hidden aria-label="Рабочая версия TemplateData">
+      <div class="source-toolbar">
+        <span id="td-version" class="muted">TemplateData</span>
+        <button id="undo-td" class="secondary" type="button" hidden>Отменить правку TD</button>
+        <button id="copy-td-code" class="secondary icon-button" type="button"><span class="copy-icon" aria-hidden="true"></span>Скопировать TemplateData</button>
+      </div>
+      <p id="td-copy-message" class="feedback inset" aria-live="polite" hidden></p>
+      <pre id="td-text" tabindex="0" aria-label="Блок TemplateData"></pre>
+    </section>
+
+    <div id="analysis" hidden>
+      <div id="expand-workspace" role="region" aria-labelledby="expand-tab" hidden>
+      <section id="parameters" aria-labelledby="parameters-title">
+        <div class="panel compact-panel">
+          <div class="panel-head parameter-head">
+            <div class="parameter-heading">
+              <h2 id="parameters-title">
+                <span class="panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16M4 12h10M4 19h8M19 11v9M15 16l4 4 4-4"/></svg></span>
+                <span id="parameter-title-text">Статистика параметров</span>
+              </h2>
+              <div id="parameters-meta"></div>
+            </div>
+            <div id="parameter-actions" class="parameter-actions-menu">
+              <button id="analysis-mode" class="primary mode-switch" type="button" aria-controls="parameter-table">Показать все параметры</button>
+              <div id="doc-snippets" class="panel-buttons" role="group" aria-label="Заготовки для копирования">
+                <button id="snippet-td" data-tooltip="Полный блок TemplateData с вашими правками" class="icon-button snippet-action" type="button" disabled><span class="copy-icon" aria-hidden="true"></span>Скопировать TemplateData</button>
+                <button id="copy-cfup" class="icon-button snippet-action" type="button" data-tooltip="Список допустимых имён для Check for unknown parameters" disabled><span class="copy-icon" aria-hidden="true"></span>Скопировать список параметров</button>
+                <button id="snippet-example" class="icon-button snippet-action" type="button" data-tooltip="Обновлённый пример с именами параметров" disabled><span class="copy-icon" aria-hidden="true"></span>Скопировать пример с именами</button>
+                <span id="snippet-status" class="sr-only" role="status"></span>
+                <button id="undo-last" class="row-action" type="button" hidden>Отменить правку</button>
+              </div>
+            </div>
+          </div>
+          <p id="td-message" class="feedback inset" aria-live="polite" hidden></p>
+          <p id="parameter-copy-message" class="feedback inset" aria-live="polite" hidden></p>
+          <details id="cfup" class="cfup-panel">
+            <summary><span>Неизвестные параметры</span><span id="cfup-summary" class="cfup-status"></span></summary>
+            <div class="cfup-content">
+              <p class="cfup-intro"><strong>Check for unknown parameters</strong><span id="cfup-list-note"></span></p>
+              <div id="cfup-body"></div>
+            </div>
+          </details>
+          <details id="example-check" class="cfup-panel">
+            <summary><span>Пример с именами параметров</span><span id="example-check-status" class="cfup-status"></span></summary>
+            <div class="cfup-content">
+              <p id="example-check-note" class="cfup-intro"></p>
+              <div id="example-check-body"></div>
+            </div>
+          </details>
+          <div id="wikidata-draft" class="wikidata-draft" hidden>
+            <div>
+              <h3>Заготовка для кода карточки</h3>
+              <ul id="wikidata-draft-lines"></ul>
+            </div>
+            <button id="snippet-wikidata" data-tooltip="Вики-текст карточки с выбранными свойствами" class="secondary icon-button" type="button"><span class="copy-icon" aria-hidden="true"></span>Копировать весь код</button>
+          </div>
+        </div>
+        <details id="parameter-grid" class="panel table-panel field-group" open hidden>
+          <summary class="connection-heading"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2 M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/></svg>Подбор свойств <span id="available-count" class="rank-count"></span></summary>
+          <div id="parameter-tools" class="parameter-tools" hidden>
+            <div id="parameter-search-box" class="parameter-search">
+              <label for="parameter-search" class="sr-only">Поиск по параметрам</label>
+              <svg class="search-icon" aria-hidden="true" viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="6.5"/><path d="m13.5 13.5 4.5 4.5"/></svg>
+              <input id="parameter-search" type="search" placeholder="Найти параметр, описание или P-свойство">
+              <button id="clear-parameter-filters" class="clear-parameter-filters" type="button" hidden>Показать все</button>
+            </div>
+            <div id="parameter-filters" class="parameter-filters" role="group" aria-label="Фильтры параметров" hidden>
+              <label class="filter-chip" data-tooltip="Показать только параметры с расхождениями между кодом и TemplateData"><input id="issues-only" type="checkbox">Расхождения</label>
+              <label class="filter-chip" data-tooltip="Показать только параметры, изменённые в текущей заготовке TemplateData"><input id="changes-only" type="checkbox">Правки</label>
+            </div>
+          </div>
+          <div id="parameter-table-wrap" class="table-wrap" tabindex="0" role="region" aria-label="Таблица параметров" hidden>
+            <table id="parameter-table"><colgroup id="parameter-cols"></colgroup><thead id="parameter-head"></thead><tbody id="parameter-body"></tbody></table>
+          </div>
+          <p id="parameter-empty" class="empty" hidden>По этому фильтру ничего не найдено.</p>
+        </details>
+        <div id="supplementary-fields" class="compact-panel supplementary-fields" hidden>
+          <details id="manual-fields" class="panel field-group" hidden>
+            <summary data-tooltip="Для этих полей можно скопировать P-номер. Место вставки в код выбирается вручную."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-8M17 3a2.8 2.8 0 0 1 4 4L12 16l-5 1 1-5Z"/></svg>Ручная проверка <span id="manual-fields-count" class="rank-count"></span></summary>
+            <ul id="manual-fields-list"></ul>
+          </details>
+          <details id="ignored-options" class="panel field-group ignored-options" hidden>
+            <summary data-tooltip="Параметры заголовка, координат и изображений, для которых подбор свойств пропускается"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12h8"/></svg>Исключения <span id="ignored-options-count" class="rank-count"></span></summary>
+            <div class="ignored-option-groups">
+              <section id="heading-options" hidden>
+                <h3>Заголовок карточки</h3>
+                <ul id="heading-options-list"></ul>
+              </section>
+              <section id="coordinate-options" hidden>
+                <h3>Оформление координат</h3>
+                <ul id="coordinate-options-list"></ul>
+              </section>
+              <section id="image-options" hidden>
+                <h3>Оформление изображений</h3>
+                <ul id="image-options-list"></ul>
+              </section>
+            </div>
+          </details>
+        </div>
+      </section>
+      </div>
+
+      <div id="new-workspace" role="region" aria-labelledby="new-tab">
+        <section id="new-fields-panel" class="panel new-fields-panel" aria-labelledby="new-fields-title" hidden>
+          <div class="panel-head">
+            <div>
+              <h2 id="new-fields-title" tabindex="-1">Заготовки новых параметров</h2>
+              <p id="new-fields-status" class="muted"></p>
+            </div>
+            <button id="copy-new-source" data-tooltip="Вики-текст карточки с новыми полями и обновлённой нумерацией" class="secondary icon-button" type="button" hidden><span class="copy-icon" aria-hidden="true"></span>Копировать весь код</button>
+          </div>
+          <ul id="new-field-list" class="new-field-list" hidden></ul>
+          <p id="new-fields-copy-message" class="feedback inset" aria-live="polite" hidden></p>
+        </section>
+        <section id="ranking" aria-labelledby="ranking-title">
+          <div class="panel compact-panel">
+            <div class="panel-head">
+              <h2 id="ranking-title" tabindex="-1"><span class="panel-icon" aria-hidden="true"><i class="bars-icon"></i></span>Популярные свойства у статей с карточками</h2>
+              <button id="rescan" data-tooltip="Заново собрать статьи и пересчитать частоту свойств Викиданных" class="secondary" type="button" hidden>Обновить рейтинг</button>
+            </div>
+            <div id="ranking-meta" class="panel-meta"></div>
+            <div class="ranking-start">
+              <button id="scan" class="primary" type="button" data-tooltip="Ctrl+клик — пересчитать с нуля">Сканировать статьи</button>
+            </div>
+            <p id="scan-message" class="feedback inset" aria-live="polite" hidden></p>
+          </div>
+          <div id="ranking-body" class="table-panel" hidden>
+            <div class="panel parameter-tools ranking-tools">
+              <label class="parameter-search">
+                <span class="sr-only">Поиск по свойствам</span>
+                <svg class="search-icon" aria-hidden="true" viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="6.5"/><path d="m13.5 13.5 4.5 4.5"/></svg>
+                <input id="property-search" type="search" placeholder="Название или P-номер">
+              </label>
+              <div class="ranking-filter-controls" role="group" aria-label="Фильтры рейтинга">
+                <label class="filter-chip" data-tooltip="Скрыть исключённые, уже подключённые и добавленные в заготовку свойства"><input id="only-candidates" type="checkbox">Только кандидаты</label>
+                <label class="filter-chip" data-tooltip="Скрыть свойства с типом «Внешний идентификатор»"><input id="hide-identifiers" type="checkbox">Без внешних ID</label>
+              </div>
+              <p id="ranking-empty" class="empty" hidden>Свойства по этому фильтру отсутствуют.</p>
+            </div>
+            {% for id, title, icon in [
+              ('main-properties', 'Основные свойства', 'M3 5h1m5 0h12M3 12h1m5 0h12M3 19h1m5 0h12'),
+              ('external-properties', 'Внешние идентификаторы', 'M3 5v14M6 5v10M10 5v10M12 5v10M16 5v10M18 5v10M21 5v14M7 19h2m4 0h4'),
+              ('media-ratings', 'Возрастные рейтинги', 'M12 2 4 5v6c0 5 4 9 8 11 4-2 8-6 8-11V5ZM9 11h6m-3-3v6')
+            ] %}
+            <details id="{{ id }}" class="panel field-group rank-group"{% if loop.first %} open{% endif %}>
+              <summary>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ icon }}"/></svg>
+                {{ title }} <span id="{{ id }}-count" class="rank-count"></span>
+              </summary>
+              {% if id == 'external-properties' %}
+              <div class="external-check">
+                <span>Проверка наличия свойств в <a href="https://ru.wikipedia.org/wiki/Шаблон:Внешние_ссылки" target="_blank" rel="noopener noreferrer">шаблоне «Внешние ссылки» ↗</a></span>
+                <span id="external-status" role="status"></span>
+                <button id="refresh-external" type="button" class="secondary"
+                        data-tooltip="Заново загрузить данные шаблона «Внешние ссылки» без сканирования статей">Проверить заново</button>
+              </div>
+              {% endif %}
+              <div class="table-wrap" tabindex="0" role="region" aria-label="{{ title }}">
+                <table class="ranking-table">
+                  <thead></thead>
+                  <tbody id="{{ id }}-rows"></tbody>
+                </table>
+              </div>
+              {% if loop.first %}
+              <div id="ranking-more" class="ranking-more" hidden>
+                <button id="show-all-properties" class="secondary" type="button" aria-expanded="false" aria-controls="main-properties-rows">Развернуть все</button>
+              </div>
+              {% endif %}
+            </details>
+            {% endfor %}
+          </div>
+        </section>
+      </div>
+      <div id="repair-workspace" role="region" aria-labelledby="repair-tab" hidden></div>
+    </div>
+  </main>
+  <div id="ui-tooltip" class="ui-tooltip" role="tooltip" hidden></div>
+
+  {% macro close_button(dialog) -%}
+    <button type="button" data-close="{{ dialog }}" class="close" aria-label="Закрыть">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg>
+    </button>
+  {%- endmacro %}
+
+  {% macro picker_arrow(prefix, direction, label) -%}
+    <button id="{{ prefix }}-{{ direction }}" class="picker-arrow picker-{{ direction }}" type="button" aria-label="{{ label }}">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14m-6-6 6 6-6 6"/></svg>
+    </button>
+  {%- endmacro %}
+
+  <dialog id="updates" class="dialog" aria-labelledby="updates-title">
+    <div class="dialog-head">
+      <h2 id="updates-title">Обновление данных</h2>
+      {{ close_button('updates') }}
+    </div>
+    <div class="dialog-body">
+      <div id="update-list"></div>
+      <p id="update-message" role="status" hidden></p>
+    </div>
+  </dialog>
+
+  <dialog id="editor" class="dialog" aria-labelledby="edit-heading">
+    <form id="edit-form">
+      <div class="dialog-head"><h2 id="edit-heading">Параметр TemplateData</h2>{{ close_button('editor') }}</div>
+      <div class="dialog-body">
+        <label>Имя параметра<input id="edit-name" required autocomplete="off"></label>
+        <label id="edit-label-wrap" hidden>Заголовок<input id="edit-label"></label>
+        <label>Алиасы<textarea id="edit-aliases" rows="2" placeholder="По одному имени на строку"></textarea></label>
+        <label>Описание<textarea id="edit-description" rows="3"></textarea></label>
+        <label>Тип<select id="edit-type"></select></label>
+        <div class="checks">
+          <label class="checkbox"><input type="checkbox" id="edit-required"> Обязательный</label>
+          <label class="checkbox"><input type="checkbox" id="edit-suggested"> Рекомендуемый</label>
+          <label class="checkbox"><input type="checkbox" id="edit-deprecated"> Устаревший</label>
+        </div>
+        <p id="edit-example" class="muted" hidden></p>
+        <p id="edit-error" class="feedback" aria-live="polite" hidden></p>
+      </div>
+      <div class="dialog-actions">
+        <button id="delete-parameter" type="button" class="danger">Удалить запись</button>
+        <button class="primary" type="submit">Применить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="property-picker" class="dialog picker-dialog property-picker" aria-labelledby="property-picker-title">
+    {{ picker_arrow('pick', 'prev', 'Предыдущий параметр') }}
+    <div class="picker-surface">
+      <div class="picker-header">
+        <div class="picker-bar"><span>Подбор свойства ВД</span>{{ close_button('property-picker') }}</div>
+        <div class="picker-context">
+          <div>
+            <h2 id="property-picker-title"></h2>
+            <p class="picker-context-meta"><span id="property-picker-heading"></span><code id="property-picker-field"></code><span id="pick-position" aria-live="polite"></span></p>
+          </div>
+        </div>
+      </div>
+      <div class="pick-tools">
+        <div class="pick-modes" role="group" aria-label="Способ подбора">
+          <button id="pick-names" data-tooltip="Сопоставить имена, алиасы и заголовки поля с ярлыками и алиасами свойств" type="button" aria-pressed="true">По имени и заголовку</button>
+          <button id="pick-free" data-tooltip="Поиск по словам из названия, алиаса, описания или по P-номеру" type="button" aria-pressed="false">Свободный поиск</button>
+        </div>
+        <form id="pick-search" class="pick-search" hidden>
+          <input id="pick-query" type="search" aria-label="Описание, слова или P-номер" placeholder="Описание, слова или P-номер" maxlength="500" required>
+          <button class="primary" type="submit">Найти</button>
+        </form>
+        <p id="pick-status" class="muted" role="status" hidden></p>
+      </div>
+      <ul id="pick-results" class="pick-results" aria-label="Подходящие свойства"></ul>
+      <div class="pick-footer">
+        <div class="pick-selection" aria-live="polite">
+          <strong id="pick-preview-label"></strong>
+          <code id="pick-preview-line" hidden></code>
+        </div>
+        <div class="pick-footer-actions">
+          <button class="secondary" type="button" data-close="property-picker">Отмена</button>
+          <button id="pick-confirm" class="primary" type="button" disabled>Добавить в заготовку</button>
+        </div>
+      </div>
+    </div>
+    {{ picker_arrow('pick', 'next', 'Следующий параметр') }}
+  </dialog>
+
+  <dialog id="snippet-dialog" class="dialog wide">
+    <div class="dialog-head"><div><h2 id="snippet-title"></h2><p id="snippet-target" class="muted"></p></div>{{ close_button('snippet-dialog') }}</div>
+    <div class="dialog-body"><textarea id="snippet-text" readonly rows="12" aria-label="Вики-текст заготовки"></textarea></div>
+    <div class="dialog-actions"><span id="clipboard-message" class="muted" aria-live="polite"></span><button id="copy-snippet" class="primary" type="button">Копировать</button></div>
+  </dialog>
+  <dialog id="new-field-dialog" class="dialog picker-dialog" aria-labelledby="new-field-title">
+    {{ picker_arrow('new-field', 'prev', 'Предыдущее свойство') }}
+    <form id="new-field-form" class="picker-surface">
+      <div class="picker-header">
+        <div class="picker-bar"><span>Новый параметр</span>{{ close_button('new-field-dialog') }}</div>
+        <div class="picker-context">
+          <div>
+            <h2 id="new-field-title"></h2>
+            <p class="picker-context-meta"><a id="new-field-property" class="property-id" target="_blank" rel="noopener noreferrer"></a><span id="new-field-position" aria-live="polite"></span></p>
+          </div>
+        </div>
+      </div>
+      <div class="dialog-body">
+        <div class="new-field-inputs">
+          <label>Имя параметра<input id="new-field-name" required maxlength="100" autocomplete="off"></label>
+          <label>Заголовок в карточке<input id="new-field-heading" required maxlength="120" autocomplete="off"></label>
+        </div>
+        <div class="new-field-placement">
+          <div class="new-field-placement-head">
+            <label for="new-field-insert">Место в карточке</label>
+            <select id="new-field-insert"></select>
+          </div>
+          <p id="new-field-placement-note" class="muted" aria-live="polite"></p>
+          <ol id="new-field-preview" aria-label="Порядок полей карточки"></ol>
+        </div>
+        <p id="new-field-error" class="feedback" aria-live="polite" hidden></p>
+      </div>
+      <div class="dialog-actions">
+        <button class="secondary" type="button" data-close="new-field-dialog">Отмена</button>
+        <button class="primary" type="submit">Добавить в заготовку</button>
+      </div>
+    </form>
+    {{ picker_arrow('new-field', 'next', 'Следующее свойство') }}
+  </dialog>
+</body>
+</html>
