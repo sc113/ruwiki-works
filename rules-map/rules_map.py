@@ -12,8 +12,8 @@ from threading import Lock
 
 from flask import Response, abort, jsonify, redirect, request, url_for
 
-from .auth import csrf_token
-from .map_settings import admin, owner
+from .auth import csrf_token, owner
+from .map_settings import admin
 from .changes import overview
 from .bundle import SITE, render
 

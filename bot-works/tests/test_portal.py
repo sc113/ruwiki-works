@@ -2,7 +2,7 @@ import gzip
 import json
 import subprocess
 import time
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import mwoauth
 import pytest
@@ -31,7 +31,9 @@ def live(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def client(settings, store, live):
+def client(settings, store, live, monkeypatch):
+    from kartoteka import app as cards
+    monkeypatch.setattr(cards.app, "testing", True)
     return create_app(settings, store).test_client()
 
 
@@ -53,9 +55,8 @@ def test_catalog_and_bot_navigation(client):
     assert html.count('class="tile ') == 3
 
 
-def test_kartoteka_routes_are_isolated(client, monkeypatch):
+def test_kartoteka_routes_are_isolated(client):
     from kartoteka import app as cards
-    monkeypatch.setattr(cards.app, "testing", True)
     assets = "/kartoteka" + cards.app.static_url_path
     for path in ("/kartoteka", "/kartoteka/?template=Блюдо&tab=repair"):
         page = client.get(path)
@@ -69,6 +70,71 @@ def test_kartoteka_routes_are_isolated(client, monkeypatch):
     assert response.status_code == 422 and response.json["error"]
     assert response.headers["Cache-Control"] == "no-store"
     assert client.get("/kartoteka/admin").status_code == 404
+
+
+def test_kartoteka_only_owner_can_refresh_fresh_data(client, tmp_path, monkeypatch):
+    from kartoteka import app as cards
+    from kartoteka.snapshot import Snapshot
+
+    monkeypatch.setitem(cards.app.config, "POPULAR_DB", tmp_path / "popular.db")
+    monkeypatch.setitem(cards.app.config, "RATING_DB", tmp_path / "ratings.db")
+    monkeypatch.setattr(cards, "popular_job", None)
+    monkeypatch.setattr(cards, "classification_job", None)
+    counts = Mock(return_value={"all": 12, "direct": 10})
+    submit = Mock()
+    submit.return_value.is_alive.return_value = True
+    monkeypatch.setattr(cards, "article_transclusions", counts)
+    monkeypatch.setattr(cards, "start_refresh", submit)
+    monkeypatch.setattr(cards, "card_info", lambda title: dict(pageid=1, revision=1, title=title, redirects=[]))
+    cards.store_card_checks([("Книга", 1, "supported")])
+    cards.refresh_inclusions("Книга", 0)
+    worker = Mock()
+    for name in ("catalog_cache", "external_links_cache", "property_cache"):
+        cache = Snapshot(tmp_path / name, cards.AUTO_INTERVAL, Mock(), worker, min_age=cards.LIGHT_INTERVAL)
+        cache.data = {"popular": ["Книга"], "titles": ["Книга"]} if name == "catalog_cache" else {"revision": 1}
+        cache.checked_at = int(time.time())
+        monkeypatch.setattr(cards, name, cache)
+
+    api = "/kartoteka/api/"
+    headers = {"X-CSRF-Token": "token"}
+    button = api + "template/inclusions?title=Книга"
+    status = api + "updates?title=Книга"
+    for username, preview in [(None, False), ("other", False), ("admin", True)]:
+        with client.session_transaction() as state:
+            state.update(username=username, admin_preview=preview, csrf="token")
+        assert "data-csrf" not in client.get("/kartoteka").text
+        assert client.get(status).json["inclusions"]["nextAt"] > time.time()
+        for path in ("popular", "external-links", "updates/properties", "updates/counts", "updates/checks"):
+            assert client.post(api + path, headers=headers).status_code == 200
+        assert client.post(button, headers=headers).json["articles"] == 10
+    worker.submit.assert_not_called()
+    submit.assert_not_called()
+    with client.session_transaction() as state:
+        state.update(username="admin", admin_preview=False, csrf="token")
+    page = client.get("/kartoteka")
+    assert 'data-csrf="token"' in page.text and page.cache_control.no_store
+    assert client.post(button).status_code == 403
+    assert client.post(button, headers={"X-CSRF-Token": "wrong"}).status_code == 403
+    assert client.post(button, headers=headers | {"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    assert client.get(button).json["articles"] == 10
+    counts.assert_called_once_with("Книга")
+    assert all(v["nextAt"] == 0 for v in client.get(status).json.values())
+    assert client.post(button, headers=headers).status_code == 200
+    assert counts.call_count == 2
+    for path in ("popular", "external-links"):
+        assert client.get(api + path).json["nextAt"] == 0
+        assert client.post(api + path, headers=headers).json["nextAt"] == 0
+    for key in ("properties", "checks", "counts", "properties"):
+        assert client.post(api + "updates/" + key, headers=headers).json[key]["refreshing"]
+    assert worker.submit.call_count == 3
+    assert submit.call_count == 2
+    submit.assert_called_with(cards.load_popular_counts, ["Книга"], 0)
+    cards.load_popular_counts(["Книга"], 0)
+    assert counts.call_count == 3
+    assert client.post("/logout", data={"csrf": "token"}).status_code == 302
+    assert client.get(status).json["catalog"]["nextAt"] > time.time()
+    assert client.post(button, headers=headers).status_code == 200
+    assert counts.call_count == 3
 
 
 @pytest.mark.parametrize("old,new", [
@@ -104,6 +170,7 @@ def test_owner_session(client, settings, path, target):
     assert "Выйти" in client.get("/").text
     info = client.get("/rules-map/api/selection").json
     assert info["admin"]
+    assert f'data-csrf="{info["csrf"]}"' in client.get("/kartoteka").text
     assert client.post("/logout").status_code == 400
     assert client.post("/logout", data={"csrf": info["csrf"]}).location == "/"
     assert client.get("/rules-map/api/selection").json == {"admin": False}

@@ -5,6 +5,7 @@ import {attachLandingGradient} from './landing-gradient.mjs';
 import {attachUpdates, setCooldown} from './updates.mjs';
 
 const $ = id => document.getElementById(id);
+const {root, csrf} = document.documentElement.dataset;
 const syncLandingGradient = attachLandingGradient($('landing-shader'));
 const el = (tag, content = '', css = '') => {
   const node = document.createElement(tag);
@@ -88,6 +89,7 @@ let newFieldChoices = [];
 let newFieldBefore = null;
 let newFieldBeforeDraft = null;
 let popularLoading = false;
+let popularTimer;
 let popularTitles;
 let popularLimit = 15;
 let catalogRequest;
@@ -178,8 +180,11 @@ function attachTooltips() {
 
 async function api(path, options) {
   let response;
+  if (csrf && options?.method === 'POST') {
+    options = {...options, headers: {...options.headers, 'X-CSRF-Token': csrf}};
+  }
   try {
-    response = await fetch(document.documentElement.dataset.root + path, options);
+    response = await fetch(root + path, options);
   } catch {
     throw new Error('Сервер «Картотеки» недоступен. Проверьте, что приложение запущено, и повторите запрос.');
   }
@@ -204,6 +209,7 @@ function loadCatalog() {
 }
 
 async function loadPopular(force = false) {
+  clearTimeout(popularTimer);
   if (!$('popular').open || popularLoading) return;
   popularLoading = true;
   $('popular-refresh').disabled = true;
@@ -249,6 +255,11 @@ async function loadPopular(force = false) {
       }
       message('popular-status', popularTitles.length ? '' : data.refreshing ? 'Проверяем карточки…' : 'В сводке пока нет карточек.');
       if (!data.refreshing || !$('popular').open) break;
+      // Background counts can take several minutes after a catalog refresh.
+      if (csrf && !data.catalogRefreshing) {
+        popularTimer = setTimeout(() => loadPopular(), 2000);
+        break;
+      }
       await new Promise(resolve => setTimeout(resolve, 2000));
     } while ($('popular').open);
   } catch (error) {
@@ -477,7 +488,7 @@ function inclusionLabel(value) {
   return `${count(value)} ${noun}`;
 }
 
-async function loadInclusions(inclusions) {
+async function loadInclusions(inclusions, refresh = false) {
   const generation = state.generation;
   const mainCounter = $('selection-inclusions');
   const totalCounter = $('selection-total-inclusions');
@@ -497,7 +508,8 @@ async function loadInclusions(inclusions) {
   for (const [name, counter] of inclusions) {
     if (generation !== state.generation) break;
     try {
-      const data = await api('/api/template/inclusions?' + new URLSearchParams({title: name}));
+      const data = await api('/api/template/inclusions?' + new URLSearchParams({title: name}),
+        refresh ? {method: 'POST'} : undefined);
       if (generation !== state.generation) break;
       const articles = count(data.articles);
       counter.textContent = `(${articles})`;
@@ -2393,7 +2405,7 @@ attachUpdates({
   api, el,
   context: () => ({title: state.info?.title, supported: state.card?.supported, scanning: state.ratingLoading}),
   scan: () => scanArticles(true),
-  inclusions: () => loadInclusions(inclusionLinks),
+  inclusions: () => loadInclusions(inclusionLinks, true),
   async onUpdated(key, status) {
     if (key === 'catalog') {
       setCooldown($('popular-refresh'), status.nextAt);

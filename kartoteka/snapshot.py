@@ -47,11 +47,12 @@ class Snapshot:
             return update_status(self.checked_at, self.min_age, auto_interval=self.max_age,
                                  running=self.job is not None, retry_after=self.retry_after)
 
-    def read(self, *, refresh=False, force=False, wait_for_first=False):
+    def read(self, *, refresh=False, force=False, immediate=False, wait_for_first=False):
         with self.lock:
             age = self.min_age if force else self.max_age
             expired = self.checked_at is None or self.checked_at + age <= time.time()
-            if (refresh or force) and expired and self.job is None and self.retry_after <= time.monotonic():
+            due = expired and self.retry_after <= time.monotonic()
+            if (refresh or force) and self.job is None and (due or immediate):
                 self.job = self.worker.submit(self._refresh)
             data, checked_at, job = self.data, self.checked_at, self.job
         if data is None and wait_for_first and job is not None:

@@ -1,9 +1,9 @@
 """Каталог и общие маршруты Ruwiki Works."""
 
-from flask import Blueprint, redirect, render_template, request, session
+from flask import Blueprint, jsonify, redirect, render_template, request, session
 from werkzeug.middleware.dispatcher import DispatcherMiddleware
 
-from .auth import authenticated_admin
+from .auth import authenticated_admin, owner, valid_csrf
 from .rules_map import register_map
 from .web import create_app as create_bot_app
 
@@ -33,9 +33,21 @@ def create_app(settings=None, store=None, *, admin_preview=False):
         return app
     app.register_blueprint(catalog)
     register_map(app)
-    # Отдельное приложение без доступа к сессии владельца и обработчикам боторабот.
     from kartoteka.app import app as cards
-    app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {KARTOTEKA: cards})
+
+    def kartoteka(environ, start_response):
+        # Подписанная сессия проверяется порталом. Ключ и данные OAuth остаются в нём.
+        if environ.get("HTTP_COOKIE") and not environ["PATH_INFO"].startswith("/static/"):
+            with app.request_context(environ.copy()):
+                if owner() and session.get("csrf"):
+                    if request.method == "POST" and not valid_csrf(request.headers.get("X-CSRF-Token", "")):
+                        response = jsonify(error="Сеанс изменился. Обновите страницу.")
+                        response.status_code = 403
+                        return response(environ, start_response)
+                    environ["kartoteka.csrf"] = session["csrf"]
+        return cards(environ, start_response)
+
+    app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {KARTOTEKA: kartoteka})
 
     # Сохранить старые ссылки и методы форм, включая фильтры, отчёты и открытые вкладки.
     for rule in list(app.url_map.iter_rules()):

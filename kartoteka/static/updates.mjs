@@ -84,7 +84,7 @@ export function attachUpdates({api, el, context, onUpdated, scan, inclusions}) {
     button.textContent = busy ? 'Обновляем…' : updateLabel(remaining);
     button.dataset.tooltip = data.unavailable ? 'Сначала обновите каталог' : remaining > 0
       ? nextHint(data.nextAt) : key === 'rating' ? 'Заново собрать статьи и пересчитать рейтинг'
-        : 'Интервал ручного обновления · ' + data.interval / 3600 + ' ч';
+        : data.interval ? 'Интервал ручного обновления · ' + data.interval / 3600 + ' ч' : 'Обновить сейчас';
     error.textContent = data.failed && !busy ? 'Не удалось обновить' : '';
     stamp.textContent = data.checkedAt ? date.format(data.checkedAt * 1000) : 'Нет данных';
     automatic.textContent = autoIntervalLabel(data.autoInterval);

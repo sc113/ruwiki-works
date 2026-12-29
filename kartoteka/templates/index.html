@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ru" data-root="{{ request.script_root }}">
+<html lang="ru" data-root="{{ request.script_root }}"{% if csrf %} data-csrf="{{ csrf }}"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">

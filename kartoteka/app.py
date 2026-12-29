@@ -101,8 +101,9 @@ def release_request(_error):
 def response_headers(response):
     response.headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"
     response.headers["X-Content-Type-Options"] = "nosniff"
-    if request.path.startswith("/api/"):
+    if request.endpoint != "static":
         response.headers["Cache-Control"] = "no-store"
+        response.vary.add("Cookie")
     return response
 
 
@@ -145,7 +146,19 @@ def index():
     with POPULAR_LOCK:
         if not app.testing and scheduler.ident is None:
             scheduler.start()
-    return render_template("index.html")
+    return render_template("index.html", csrf=request.environ.get("kartoteka.csrf"))
+
+
+def owner_request():
+    return bool(request.environ.get("kartoteka.csrf"))
+
+
+def manual_interval(seconds):
+    return 0 if owner_request() else seconds
+
+
+def read_snapshot(cache, force, *, wait=True):
+    return cache.read(refresh=True, force=force, wait_for_first=wait, immediate=force and owner_request())
 
 
 @app.get("/api/template")
@@ -166,12 +179,11 @@ def catalog():
 
 @app.route("/api/external-links", methods=["GET", "POST"])
 def external_links():
-    data, checked_at, refreshing = external_links_cache.read(
-        refresh=True, force=request.method == "POST", wait_for_first=True)
+    data, checked_at, refreshing = read_snapshot(external_links_cache, request.method == "POST")
     if not data:
         raise WikiError("Данные шаблона «Внешние ссылки» временно недоступны.")
     return jsonify(**data, checkedAt=checked_at, refreshing=refreshing,
-                   nextAt=external_links_cache.status()["nextAt"],
+                   nextAt=manual_interval(external_links_cache.status()["nextAt"]),
                    failed=external_links_cache.retry_after > time.monotonic())
 
 
@@ -182,13 +194,14 @@ def popular():
     checking = classify_popular(candidates)
     snapshot = requested_counts(titles, refresh=True)
     return jsonify(titles=titles, catalogCount=len(data["titles"]), checkedAt=checked_at,
-                   nextAt=catalog_cache.status()["nextAt"],
+                   nextAt=manual_interval(catalog_cache.status()["nextAt"]),
+                   catalogRefreshing=refreshing,
                    refreshing=refreshing or checking or snapshot.get("state") == "loading",
                    **snapshot)
 
 
 def card_catalog(*, force=False):
-    data, checked_at, refreshing = catalog_cache.read(refresh=True, force=force, wait_for_first=True)
+    data, checked_at, refreshing = read_snapshot(catalog_cache, force)
     if data is None:
         raise WikiError("Список карточек временно недоступен. Попробуйте чуть позже.")
     return data, checked_at, refreshing
@@ -205,16 +218,17 @@ def popular_db():
     return db
 
 
-@app.get("/api/template/inclusions")
+@app.route("/api/template/inclusions", methods=["GET", "POST"])
 def template_inclusions():
     title = template_name(request.args.get("title", ""))
     if not title or len(title) > 200:
         raise WikiError("Введите название шаблона.")
+    max_age = manual_interval(LIGHT_INTERVAL) if request.method == "POST" else LIGHT_INTERVAL
     saved = cached_inclusions(title)
-    if saved and saved[2] > time.time() - LIGHT_INTERVAL:
+    if saved and saved[2] > time.time() - max_age:
         return jsonify(articles=saved[0], total=saved[1])
     try:
-        direct, total = refresh_inclusions(title, LIGHT_INTERVAL)
+        direct, total = refresh_inclusions(title, max_age)
     except WikiError:
         if saved:
             return jsonify(articles=saved[0], total=saved[1], stale=True)
@@ -282,9 +296,9 @@ def store_card_checks(results):
                        ((title, revision, status, checked_at) for title, revision, status in results))
 
 
-def start_refresh(target, titles):
+def start_refresh(target, *args):
     # Each batch is committed independently. Remaining titles can wait for the next startup.
-    thread = Thread(target=target, args=(titles,), name="kartoteka-" + target.__name__, daemon=True)
+    thread = Thread(target=target, args=args, name="kartoteka-" + target.__name__, daemon=True)
     thread.start()
     return thread
 
@@ -294,7 +308,7 @@ def classify_popular(titles, max_age=AUTO_INTERVAL):
     with POPULAR_LOCK:
         if classification_job is not None and classification_job.is_alive():
             return True
-        if time.monotonic() < classification_retry_after:
+        if max_age and time.monotonic() < classification_retry_after:
             return False
         with closing(popular_db()) as db:
             fresh = {title for title, in db.execute("SELECT title FROM card_checks WHERE checked_at > ?",
@@ -320,11 +334,11 @@ def load_popular_classifications(titles):
             classification_retry_after = time.monotonic() + 60
 
 
-def load_popular_counts(titles):
+def load_popular_counts(titles, max_age=HEAVY_INTERVAL):
     global popular_retry_after
     try:
         for title in titles:
-            refresh_inclusions(title, HEAVY_INTERVAL)
+            refresh_inclusions(title, max_age)
     except WikiBusy as exc:
         with POPULAR_LOCK:
             popular_retry_after = time.monotonic() + exc.retry_after
@@ -342,10 +356,10 @@ def requested_counts(titles, *, refresh=False, max_age=AUTO_INTERVAL):
         if not missing:
             return snapshot
         running = popular_job is not None and popular_job.is_alive()
-        if time.monotonic() < popular_retry_after:
+        if max_age and time.monotonic() < popular_retry_after:
             return snapshot | {"error": "Число включений временно недоступно."}
         if refresh and not running:
-            popular_job = start_refresh(load_popular_counts, missing)
+            popular_job = start_refresh(load_popular_counts, missing, min(max_age, HEAVY_INTERVAL))
             running = True
         return snapshot | {"state": "loading"} if running else snapshot
 
@@ -357,7 +371,8 @@ def popular_counts():
         return jsonify(error=f"Укажите число карточек от 1 до {POPULAR_LIMIT}."), 400
     data, _, _ = card_catalog()
     _, titles = popular_window(data["popular"], size)
-    snapshot = requested_counts(titles, refresh=request.method == "POST")
+    refresh = request.method == "POST"
+    snapshot = requested_counts(titles, refresh=refresh, max_age=manual_interval(AUTO_INTERVAL) if refresh else AUTO_INTERVAL)
     return jsonify(snapshot), 202 if snapshot.get("state") == "loading" else 200
 
 
@@ -376,11 +391,11 @@ def updates(kind=None):
     caches = {"properties": property_cache, "catalog": catalog_cache, "external": external_links_cache}
     candidates, titles = popular_window((catalog_cache.read()[0] or {}).get("popular", []))
     if kind in caches:
-        caches[kind].read(force=True)
+        read_snapshot(caches[kind], True, wait=False)
     elif kind == "counts":
-        requested_counts(titles, refresh=True, max_age=HEAVY_INTERVAL)
+        requested_counts(titles, refresh=True, max_age=manual_interval(HEAVY_INTERVAL))
     elif kind == "checks":
-        classify_popular(candidates, max_age=HEAVY_INTERVAL)
+        classify_popular(candidates, max_age=manual_interval(HEAVY_INTERVAL))
     elif kind:
         return jsonify(error="Неизвестный набор данных."), 404
     result = {name: cache.status() for name, cache in caches.items()}
@@ -403,6 +418,9 @@ def updates(kind=None):
         with JOBS_LOCK:
             running = any(job["key"] == key and job["state"] in {"queued", "running"} for job in JOBS.values())
         result["rating"] = update_status(saved[0] if saved else None, 0, running=running)
+    if owner_request():
+        for status in result.values():
+            status.update(interval=0, nextAt=0)
     return jsonify(result)
 
 

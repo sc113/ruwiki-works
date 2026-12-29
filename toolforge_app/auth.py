@@ -1,4 +1,4 @@
-"""Единая сессия владельца для каталога, боторабот и карты правил."""
+"""Единая сессия владельца Ruwiki Works."""
 
 import hmac
 import secrets
@@ -23,6 +23,14 @@ def authenticated_admin():
     return bool(username) and session.get("username") == username
 
 
+def owner():
+    return authenticated_admin() and not session.get("admin_preview")
+
+
+def valid_csrf(supplied):
+    return bool(session.get("csrf")) and hmac.compare_digest(session["csrf"].encode(), supplied.encode())
+
+
 def register_auth(app, settings, store, bot_prefix):
     app.secret_key = settings.secret_key or secrets.token_urlsafe(48)
     app.config.update(
@@ -39,8 +47,7 @@ def register_auth(app, settings, store, bot_prefix):
     @app.before_request
     def check_csrf():
         if request.method == "POST":
-            supplied = request.form.get("csrf", "")
-            if not session.get("csrf") or not hmac.compare_digest(session["csrf"].encode(), supplied.encode()):
+            if not valid_csrf(request.form.get("csrf", "")):
                 abort(400, "Некорректный токен формы. Обновите страницу.")
 
     @app.after_request
@@ -120,6 +127,7 @@ def register_auth(app, settings, store, bot_prefix):
             return redirect("/")
         session["username"] = identity["username"]
         session.permanent = True
+        csrf_token()
         record_check(current, store, "oauth", dict(verified=True, code="", login_verified=True))
         target = pending.get("target", "/")
         return redirect(target if target == admin or target in targets.values() else "/")

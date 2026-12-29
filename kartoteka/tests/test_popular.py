@@ -133,7 +133,7 @@ class PopularCardsTests(unittest.TestCase):
             self.assertEqual(start["catalogCount"], 101)
             self.assertEqual(start["checkedAt"], 100)
             self.assertTrue(start["refreshing"])
-            submit.assert_called_once_with(service.load_popular_counts, titles)
+            submit.assert_called_once_with(service.load_popular_counts, titles, service.HEAVY_INTERVAL)
             self.assertTrue(client.get("/api/popular").json["refreshing"])
             submit.assert_called_once()
             service.load_popular_counts(titles)
@@ -152,7 +152,8 @@ class PopularCardsTests(unittest.TestCase):
                 expired = client.get("/api/popular").json
                 self.assertEqual(expired["counts"], stored)
                 self.assertTrue(expired["refreshing"])
-                submit.assert_called_with(service.load_popular_counts, titles)
+                self.assertEqual(submit.call_count, 2)
+                submit.assert_called_with(service.load_popular_counts, titles, service.HEAVY_INTERVAL)
 
     def test_template_info_uses_revision_timestamp_with_redirect_continuation(self):
         pages = [

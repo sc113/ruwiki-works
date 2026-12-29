@@ -4,16 +4,12 @@ import time
 
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, session, url_for
 
-from .auth import authenticated_admin
+from .auth import owner
 from .map_worker import SLUG, enabled
 from .schedules import get_schedule, next_task_time, save_schedule
 
 admin = Blueprint("map_admin", __name__, url_prefix="/rules-map", template_folder="templates",
                   static_folder="static")
-
-
-def owner():
-    return authenticated_admin() and not session.get("admin_preview")
 
 
 @admin.route("/admin", methods=["GET", "POST"], strict_slashes=False)
