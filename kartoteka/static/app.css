@@ -748,7 +748,11 @@ textarea { resize: vertical; }
 .source-workspace { margin-bottom: var(--panel-gap); border: 1px solid var(--line); border-radius: 10px; background: var(--body); }
 .source-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 12px; padding: 10px var(--panel-pad); }
 .source-toolbar .muted { font-size: var(--type-meta); }
-.source-toolbar button { min-height: 30px; padding: 4px 9px; font-size: var(--type-meta); }
+.source-toolbar button, .wikidata-draft .icon-button, .new-fields-panel .icon-button {
+  min-height: 32px; padding: 5px 10px; font-size: var(--type-meta); line-height: 1.2;
+}
+.secondary.icon-button { flex: none; gap: 7px; border-radius: 8px; white-space: nowrap; }
+.secondary.icon-button .copy-icon { scale: .9; }
 .source-workspace pre { margin: 0; background: var(--soft); max-height: 24rem; overflow-y: auto; max-width: 100%; padding: 10px var(--panel-pad); border-radius: 0 0 9px 9px; font-size: var(--type-ui); white-space: pre-wrap; overflow-wrap: anywhere; }
 .feedback { margin-top: 12px; padding: 9px 12px; border-radius: 9px; color: var(--accent-text); background: var(--accent-bg); font-size: var(--type-ui); }
 .feedback.error { background: var(--red-bg); color: var(--red); }
@@ -1100,7 +1104,8 @@ tbody tr:is(:hover, :focus-within) td { background: var(--hover); }
 .ranking-table .rank-number { width: 4.7rem; }
 .ranking-table .rank-label-cell { width: 29%; max-width: 24rem; }
 .rank-code-open .rank-label-cell { width: 22%; max-width: 21rem; }
-.ranking-table .column-toggle { text-wrap: balance; }
+.ranking-table .column-toggle { text-wrap: balance; line-height: 1.05; }
+.ranking-table .column-header-line { min-height: calc(2.1em + 18px); }
 .ranking-table .column-toggle[data-toggle-column=heading][aria-expanded=true] { min-width: 7rem; }
 .ranking-table .rank-code-header { width: 1%; }
 .ranking-table .rank-code-header .column-toggle { white-space: nowrap; }
@@ -1367,9 +1372,8 @@ details ul { margin-top: 7px; }
 .wikidata-draft li { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 10px; margin-top: 2px; }
 .wikidata-draft li .muted { font-size: var(--type-meta); }
 .copy-field-block { font-size: var(--type-meta); }
-.wikidata-draft .icon-button { min-height: 29px; padding: 3px 8px; font-size: var(--type-meta); }
 .wikidata-draft code, .pick-selection code { white-space: pre-wrap; font-family: Consolas, "Courier New", monospace; }
-.new-fields-panel .panel-head { padding-block: 10px; }
+.new-fields-panel .panel-head { flex-wrap: wrap; gap: 10px 16px; padding-block: 10px; }
 .new-field-list { list-style: none; margin: 0 var(--panel-pad) 10px; padding: 0; }
 .new-field-entry {
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px;

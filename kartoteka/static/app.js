@@ -65,7 +65,7 @@ const RANK_COLUMNS = [
 const EXTERNAL_COLUMNS = [
   ...RANK_COLUMNS.slice(0, 2),
   ['Внешние ссылки', 'externalLinks', true, 'rank-external'],
-  ...RANK_COLUMNS.slice(2),
+  ...RANK_COLUMNS.slice(2).filter(([, key]) => key !== 'action'),
 ];
 const ACTIONS = ['new', 'expand'];
 const WORKFLOWS = [...ACTIONS, 'repair'];
@@ -2282,6 +2282,14 @@ function rankRow(prop, binding, drafted, external) {
   row.dataset.pid = prop.id;
   const maintenance = EXCLUDED_NEW_FIELDS.has(prop.id);
   if (maintenance || (external && INACTIVE_EXTERNAL_LINKS.has(prop.id))) row.classList.add('rank-inactive');
+  row.append(number, name);
+  if (external) {
+    const status = el('td', '', 'rank-external');
+    status.dataset.externalId = prop.id;
+    row.append(status);
+  }
+  row.append(heading, fields, el('td', count(prop.items), 'numeric'), percentage);
+  if (external) return row;
   const action = el('td', '', 'rank-new-cell');
   if (binding || drafted) {
     action.dataset.tooltip = binding ? 'Свойство уже используется в коде карточки' : 'Свойство выбрано для нового поля';
@@ -2300,13 +2308,7 @@ function rankRow(prop, binding, drafted, external) {
     button.addEventListener('click', () => openNewField(prop));
     action.append(button);
   }
-  row.append(number, name);
-  if (external) {
-    const status = el('td', '', 'rank-external');
-    status.dataset.externalId = prop.id;
-    row.append(status);
-  }
-  row.append(heading, fields, el('td', count(prop.items), 'numeric'), percentage, action);
+  row.append(action);
   return row;
 }
 
@@ -2384,8 +2386,8 @@ function renderRanking({filterOnly = false} = {}) {
       $(id + '-rows').replaceChildren();
       continue;
     }
-    newFieldChoices.push(...displayed.filter(isCandidate));
     const isExternal = id === 'external-properties';
+    if (!isExternal) newFieldChoices.push(...displayed.filter(isCandidate));
     const body = $(id + '-rows');
     if (filterOnly && filterRankRows(body, displayed)) {
       if (isExternal) renderExternalLinks({countsOnly: true});
