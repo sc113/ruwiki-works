@@ -103,6 +103,8 @@ def test_kartoteka_only_owner_can_refresh_fresh_data(client, tmp_path, monkeypat
         with client.session_transaction() as state:
             state.update(username=username, admin_preview=preview, csrf="token")
         assert "data-csrf" not in client.get("/kartoteka").text
+        assert 'id="statistics-tab"' not in client.get("/kartoteka").text
+        assert client.get(api + "statistics", headers=headers).status_code == 403
         assert client.get(status).json["inclusions"]["nextAt"] > time.time()
         for path in ("popular", "external-links", "updates/properties", "updates/counts", "updates/checks"):
             assert client.post(api + path, headers=headers).status_code == 200
@@ -113,6 +115,10 @@ def test_kartoteka_only_owner_can_refresh_fresh_data(client, tmp_path, monkeypat
         state.update(username="admin", admin_preview=False, csrf="token")
     page = client.get("/kartoteka")
     assert 'data-csrf="token"' in page.text and page.cache_control.no_store
+    assert 'id="statistics-tab"' in page.text
+    stats = client.get(api + "statistics")
+    assert stats.status_code == 200 and stats.json["total"] == 0
+    assert stats.cache_control.no_store and "Cookie" in stats.vary
     assert client.post(button).status_code == 403
     assert client.post(button, headers={"X-CSRF-Token": "wrong"}).status_code == 403
     assert client.post(button, headers=headers | {"Sec-Fetch-Site": "cross-site"}).status_code == 403
@@ -132,6 +138,7 @@ def test_kartoteka_only_owner_can_refresh_fresh_data(client, tmp_path, monkeypat
     cards.load_popular_counts(["Книга"], 0)
     assert counts.call_count == 3
     assert client.post("/logout", data={"csrf": "token"}).status_code == 302
+    assert client.get(api + "statistics", headers=headers).status_code == 403
     assert client.get(status).json["catalog"]["nextAt"] > time.time()
     assert client.post(button, headers=headers).status_code == 200
     assert counts.call_count == 3

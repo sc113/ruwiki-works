@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {autoIntervalLabel, updateLabel} from '../static/updates.mjs';
+import {autoIntervalLabel, ratingLabel, updateLabel} from '../static/updates.mjs';
+
+test('Сбор статей, чтение свойств, общий запуск и кэш различаются', () => {
+  assert.equal(ratingLabel({state: 'opened'}), '—');
+  assert.equal(ratingLabel({state: 'opened', cached: true}), 'Из кэша');
+  assert.equal(ratingLabel({state: 'shared'}), 'Общий запуск');
+  assert.equal(ratingLabel({state: 'running'}), 'Сбор статей');
+  assert.equal(ratingLabel({state: 'running', readAt: 123}), 'Чтение ВД');
+  assert.equal(ratingLabel({state: 'failed', readAt: 123}), 'Ошибка');
+});
 
 test('Интервал автообновления показывается в днях и часах без нулевых частей', () => {
   assert.equal(autoIntervalLabel(156 * 3600), '6д 12ч');

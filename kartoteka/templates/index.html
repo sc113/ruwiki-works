@@ -344,8 +344,39 @@
       {{ close_button('updates') }}
     </div>
     <div class="dialog-body">
-      <div id="update-list"></div>
-      <p id="update-message" role="status" hidden></p>
+      {% if csrf %}
+      <div class="update-tabs" role="tablist" aria-label="Обновление данных">
+        <button type="button" role="tab" id="datasets-tab" aria-selected="true" aria-controls="datasets">Обновление</button>
+        <button type="button" role="tab" id="statistics-tab" aria-selected="false" aria-controls="statistics" tabindex="-1">Статистика</button>
+      </div>
+      <section id="statistics" role="tabpanel" aria-labelledby="statistics-tab" hidden>
+        <div class="activity-heading">
+          <h3>Запросы за 24 часа</h3>
+          <button type="button" class="secondary" id="statistics-refresh">Обновить</button>
+        </div>
+        <div id="statistics-summary"></div>
+        <p id="statistics-message" role="status" class="muted"></p>
+        <div class="activity-table" hidden>
+          <table aria-label="История запросов карточек">
+            <thead><tr>
+              <th scope="col">Время · МСК</th><th scope="col">Карточка</th>
+              <th scope="col">Чтение ВД</th><th scope="col">Рейтинг</th><th scope="col">Кэш до</th>
+            </tr></thead>
+            <tbody id="statistics-rows"></tbody>
+          </table>
+        </div>
+        <div id="statistics-pages" hidden>
+          <button type="button" class="secondary" id="statistics-prev">Назад</button>
+          <span id="statistics-range"></span>
+          <button type="button" class="secondary" id="statistics-next">Далее</button>
+        </div>
+        <p class="activity-note muted">«Да» означает, что начался подсчёт свойств Викиданных. Кэш общий для всех посетителей. Время указано по Москве.</p>
+      </section>
+      {% endif %}
+      <div id="datasets"{% if csrf %} role="tabpanel" aria-labelledby="datasets-tab"{% endif %}>
+        <div id="update-list"></div>
+        <p id="update-message" role="status" hidden></p>
+      </div>
     </div>
   </dialog>
 

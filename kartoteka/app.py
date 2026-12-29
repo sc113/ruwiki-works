@@ -17,6 +17,7 @@ from uuid import uuid4
 
 from flask import Flask, jsonify, render_template, request
 
+from .activity import RequestHistory, WINDOW, create_history
 from .analysis import SERVICE, analyze, rewrite_aliases, template_name
 from .snapshot import Snapshot, update_status
 from .suggestions import PropertySearch
@@ -177,7 +178,9 @@ def read_snapshot(cache, force, *, wait=True):
 @app.get("/api/template")
 def template():
     info = card_info(request.args.get("title", ""))
-    return jsonify({key: value for key, value in info.items() if key != "source"})
+    data = {key: value for key, value in info.items() if key != "source"}
+    data["requestId"] = history.open(template_name(info["title"]), scan_key(info))
+    return jsonify(data)
 
 
 @app.get("/api/catalog")
@@ -525,7 +528,23 @@ def rating_db():
         key TEXT NOT NULL, kind TEXT NOT NULL, saved_at INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (key, kind)
     )""")
     db.execute("CREATE INDEX IF NOT EXISTS ratings_saved ON ratings(saved_at)")
+    create_history(db)
     return db
+
+
+history = RequestHistory(rating_db)
+
+
+@app.get("/api/statistics")
+def statistics():
+    if not owner_request():
+        return jsonify(error="Статистика доступна только владельцу сайта."), 403
+    offset = request.args.get("offset", 0, type=int)
+    if not 0 <= offset <= 2**31 - 1:
+        return jsonify(error="Некорректное смещение."), 400
+    with JOBS_LOCK:
+        active = {key for key, job in JOBS.items() if job["state"] in {"queued", "running"}}
+    return jsonify(history.page(offset, RATING_MAX_AGE, active))
 
 
 def purge_expired():
@@ -535,6 +554,7 @@ def purge_expired():
             if JOBS[job_id].get("expires", float("inf")) <= now:
                 del JOBS[job_id]
     with closing(rating_db()) as db, db:
+        db.execute("DELETE FROM card_requests WHERE requested_at <= ?", (time.time() - WINDOW,))
         db.execute("DELETE FROM ratings WHERE kind!='qids' AND saved_at <= ?", (time.time() - RATING_MAX_AGE,))
         db.execute("""DELETE FROM ratings WHERE kind='qids' AND NOT EXISTS (
             SELECT 1 FROM ratings AS progress WHERE progress.key=ratings.key AND progress.kind='checkpoint')""")
@@ -599,6 +619,7 @@ def cached_rating():
     key = scan_key(info)
     result, checked_at = read_rating(key, "result")
     if result:
+        history.cache_hit(request.headers.get("X-Card-Request"), key)
         apply_property_index(result)
     return jsonify(result=result, checkedAt=checked_at, resumable=has_checkpoint(key))
 
@@ -616,9 +637,20 @@ def apply_property_index(result):
 
 
 def execute_scan(job_id, info, resume):
+    reading = False
+
     def update(**values):
         with JOBS_LOCK:
             JOBS[job_id].update(values)
+        if "state" in values:
+            history.status(job_id, values["state"])
+
+    def progress(step):
+        nonlocal reading
+        if not reading and step["stage"] == "properties":
+            reading = True
+            history.reading(job_id)
+        update(progress=step)
 
     update(state="running", progress={"stage": "articles", "articles": 0})
     title = template_name(info["title"])
@@ -632,7 +664,7 @@ def execute_scan(job_id, info, resume):
                 article_total = cached[1] if cached else refresh_inclusions(title, HEAVY_INTERVAL)[1]
             except (WikiError, sqlite3.Error) as exc:
                 app.logger.warning("Unable to estimate article count for %s: %s", info["title"], exc)
-        result = scan(info, lambda info: update(progress=info), article_total, lambda: property_cache.read()[0],
+        result = scan(info, progress, article_total, lambda: property_cache.read()[0],
                       resume=checkpoint, save=lambda data: save_rating(key, "checkpoint", data))
         checked_at, payload = save_rating(key, "result", result)
     except WikiError as exc:
@@ -660,22 +692,26 @@ def start_scan():
     if not requested_card(info)["supported"]:
         raise WikiError("Сканирование доступно для шаблонов на базе «Карточки».")
     force = data.get("force") is True
+    token = request.headers.get("X-Card-Request")
     property_cache.read(refresh=True)
     key = scan_key(info)
     with JOBS_LOCK:
         for job_id, job in JOBS.items():
             if job["key"] == key and job["state"] in {"queued", "running"}:
+                history.attach(token, title, key, job_id, shared=True)
                 return jsonify(id=job_id), 202
         resume = not force and has_checkpoint(key)
         if not force and not resume:
             result, checked_at = read_rating(key, "result")
             if result is not None:
+                history.cache_hit(token, key)
                 apply_property_index(result)
                 return jsonify(result=result, checkedAt=checked_at)
         if sum(job["state"] in {"queued", "running"} for job in JOBS.values()) >= 8:
             return jsonify(error="Очередь сканирования занята. Повторите запрос позже."), 503
         job_id = str(uuid4())
         JOBS[job_id] = {"key": key, "state": "queued", "progress": {"stage": "queued"}}
+    history.attach(token, template_name(info["title"]), key, job_id)
     WORKERS.submit(execute_scan, job_id, info, resume)
     return jsonify(id=job_id), 202
 

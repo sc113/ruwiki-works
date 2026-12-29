@@ -1281,6 +1281,54 @@ details ul { margin-top: 7px; }
 .dialog::backdrop { background: var(--scrim); }
 #updates { width: min(890px, calc(100% - 24px)); }
 #updates .dialog-head { background: var(--soft); }
+#updates .dialog-body { grid-template-columns: minmax(0, 1fr); }
+.update-tabs {
+  display: flex; padding: 3px; gap: 3px; background: var(--soft);
+  border: 1px solid var(--line); border-radius: 11px;
+}
+.update-tabs button {
+  flex: 1; padding: 7px 3px; border: 1px solid transparent; border-radius: 8px;
+  background: transparent; color: var(--muted); font-weight: 600; font-size: var(--type-ui);
+}
+.update-tabs button:hover { color: var(--text); }
+.update-tabs [aria-selected=true] {
+  color: var(--text); border-color: var(--accent-border); background: var(--accent-bg);
+}
+#statistics { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.activity-heading, #statistics-pages { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#statistics .secondary { min-height: 31px; border-radius: 7px; padding: 4px 10px; font-size: var(--type-meta); }
+#statistics-summary {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; border: 1px solid var(--line);
+  border-radius: 10px; overflow: hidden; background: var(--line); color: var(--muted); font-size: var(--type-meta);
+}
+#statistics-summary div { padding: 8px 13px; background: var(--soft); }
+#statistics-summary strong { display: block; font-size: 1.12rem; color: var(--text); font-variant-numeric: tabular-nums; }
+#statistics-summary:empty, #statistics-message:empty { display: none; }
+.activity-table { overflow: auto; max-height: 46dvh; border: 1px solid var(--line); border-radius: 10px; }
+.activity-table table { width: 100%; border-collapse: separate; border-spacing: 0; }
+.activity-table :is(th, td) { padding: 8px 12px; vertical-align: middle; font-size: var(--type-meta); }
+.activity-table th { position: sticky; top: 0; border-top: 0; background: var(--soft); }
+.activity-table td:not(:nth-child(2)) { white-space: nowrap; width: 1%; }
+.activity-table .read-wd { color: var(--green); font-weight: 600; }
+.activity-table time { font-variant-numeric: tabular-nums; }
+.read-wd time { display: block; color: var(--muted); font-size: var(--type-micro); font-weight: 400; }
+.activity-table [data-state=failed], .activity-table [data-state=interrupted] { color: var(--red); }
+.activity-note, #statistics-pages { font-size: var(--type-meta); }
+@media (max-width: 720px) {
+  #statistics-summary { grid-template-columns: repeat(2, 1fr); }
+  .activity-table :is(table, tbody) { display: block; }
+  .activity-table thead { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
+  .activity-table tr { display: grid; grid-template-columns: 1fr auto; padding: 9px 10px; gap: 4px 6px; align-items: baseline; }
+  .activity-table tr + tr { border-top: 1px solid var(--line); }
+  .activity-table td, .activity-table td:not(:nth-child(2)) {
+    padding: 0; border: 0; background: transparent; white-space: normal; width: auto;
+  }
+  .activity-table td:nth-child(2) { grid-row: 1; font-weight: 600; }
+  .activity-table td:first-child, .activity-table td:nth-child(4) { text-align: end; }
+  .activity-table td:nth-child(3)::before { content: "Чтение ВД · "; color: var(--muted); }
+  .activity-table td:last-child { grid-column: 1 / -1; color: var(--muted); }
+  .activity-table td:last-child::before { content: "Кэш до · "; }
+}
 .update-group {
   display: grid; grid-template-columns: minmax(0, 1fr) 8.5rem 9rem 12.5rem;
   border: 1px solid var(--line); border-radius: 10px; overflow: hidden;

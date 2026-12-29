@@ -607,6 +607,7 @@ async function loadCard(title, view) {
     const sameVersion = state.info?.pageid === info.pageid && state.info.revision === info.revision;
     const needsCode = !sameVersion || !state.card;
     if (needsCode) selectCard(info);
+    else state.info.requestId = info.requestId;
     if (view) {
       setFullMode(view.full, {updateUrl: false});
       setWorkflow(view.workflow, {updateUrl: false});
@@ -2115,7 +2116,7 @@ async function loadCachedRating() {
   const generation = state.generation;
   try {
     const params = new URLSearchParams({title: state.info.title, revision: state.info.revision});
-    const data = await api('/api/rating?' + params);
+    const data = await api('/api/rating?' + params, {headers: {'X-Card-Request': state.info.requestId}});
     if (generation !== state.generation || state.ratingLoading || state.rating) return;
     if (data.result) showRating(data);
     if (data.resumable) showResume();
@@ -2136,7 +2137,8 @@ async function scanArticles(force = false) {
   $('scan').disabled = $('rescan').disabled = true;
   message('scan-message', 'Запускаем сканирование…');
   try {
-    const start = await api('/api/scan', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    const start = await api('/api/scan', {method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-Card-Request': state.info.requestId},
       body: JSON.stringify({title: state.info.title, revision: state.info.revision, force})});
     if (generation !== state.generation) return;
     if (start.result) {

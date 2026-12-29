@@ -42,12 +42,136 @@ export function updateLabel(seconds) {
   return 'Доступно через ' + hours + 'ч' + String(minutes).padStart(2, '0') + 'м';
 }
 
+export function ratingLabel(entry) {
+  const states = {
+    opened: entry.cached ? 'Из кэша' : '—', shared: 'Общий запуск', queued: 'В очереди',
+    running: entry.readAt ? 'Чтение ВД' : 'Сбор статей', done: 'Готов',
+    failed: 'Ошибка', interrupted: 'Прервано',
+  };
+  return states[entry.state] ?? '—';
+}
+
+function attachStatistics(dialog, api, el, refreshData) {
+  const get = id => document.getElementById(id);
+  const tabs = [get('datasets-tab'), get('statistics-tab')];
+  const panel = get('statistics');
+  const summary = get('statistics-summary');
+  const table = panel.querySelector('.activity-table');
+  const rows = get('statistics-rows');
+  const message = get('statistics-message');
+  const pages = get('statistics-pages');
+  const prev = get('statistics-prev');
+  const next = get('statistics-next');
+  const reload = get('statistics-refresh');
+  const clock = new Intl.DateTimeFormat('ru', {
+    timeZone: 'Europe/Moscow', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  });
+  let version = 0;
+  let offset = 0;
+  let size = 0;
+
+  function timestamp(value) {
+    const time = el('time', clock.format(value * 1000));
+    time.dateTime = new Date(value * 1000).toISOString();
+    return time;
+  }
+
+  function renderRow(entry) {
+    const row = el('tr');
+    const requested = el('td');
+    requested.append(timestamp(entry.requestedAt));
+    const name = el('td');
+    const link = el('a', entry.title);
+    link.href = document.documentElement.dataset.root + '?' + new URLSearchParams({template: entry.title});
+    link.target = '_blank';
+    link.rel = 'noopener';
+    name.append(link);
+    const read = el('td', entry.readAt ? 'Да' : 'Нет', entry.readAt ? 'read-wd' : 'muted');
+    if (entry.readAt) read.append(timestamp(entry.readAt));
+    const rating = el('td', ratingLabel(entry));
+    rating.dataset.state = entry.state;
+    const expiry = el('td');
+    expiry.append(entry.expiresAt ? timestamp(entry.expiresAt) : '—');
+    row.append(requested, name, read, rating, expiry);
+    return row;
+  }
+
+  function clear() {
+    ++version;
+    summary.replaceChildren();
+    rows.replaceChildren();
+    message.textContent = '';
+    table.hidden = pages.hidden = true;
+  }
+
+  async function load(start) {
+    const id = ++version;
+    reload.disabled = prev.disabled = next.disabled = true;
+    message.textContent = 'Загружаем статистику…';
+    try {
+      const data = await api('/api/statistics?offset=' + start);
+      if (id !== version) return;
+      if (start && !data.rows.length) return load(0);
+      offset = start;
+      size = data.pageSize;
+      message.textContent = data.total ? '' : 'За последние сутки запросов ещё нет.';
+      summary.replaceChildren(...[['Запросов', data.total], ['Карточек', data.cards],
+        ['Из кэша', data.hits], ['Чтений ВД', data.reads]].map(([label, count]) => {
+        const item = el('div', label);
+        item.append(el('strong', count.toLocaleString('ru')));
+        return item;
+      }));
+      rows.replaceChildren(...data.rows.map(renderRow));
+      table.hidden = !data.rows.length;
+      table.scrollTop = 0;
+      pages.hidden = data.total <= size;
+      get('statistics-range').textContent = `${offset + 1}–${offset + data.rows.length} из ${data.total}`;
+      prev.disabled = offset === 0;
+      next.disabled = offset + size >= data.total;
+    } catch (error) {
+      if (id !== version) return;
+      clear();
+      message.textContent = error.message;
+    } finally {
+      if (id === version || table.hidden) reload.disabled = false;
+    }
+  }
+
+  function select(index) {
+    tabs.forEach((tab, i) => {
+      tab.tabIndex = i === index ? 0 : -1;
+      tab.setAttribute('aria-selected', String(i === index));
+      get(tab.getAttribute('aria-controls')).hidden = i !== index;
+    });
+    clear();
+    if (index) void load(0);
+    else if (dialog.open) void refreshData();
+  }
+
+  tabs.forEach((tab, index) => {
+    tab.addEventListener('click', () => select(index));
+    tab.addEventListener('keydown', event => {
+      const target = {ArrowLeft: 1 - index, ArrowRight: 1 - index, Home: 0, End: 1}[event.key];
+      if (target === undefined) return;
+      event.preventDefault();
+      tabs[target].focus();
+      select(target);
+    });
+  });
+  reload.addEventListener('click', () => load(0));
+  prev.addEventListener('click', () => load(Math.max(0, offset - size)));
+  next.addEventListener('click', () => load(offset + size));
+  dialog.addEventListener('close', () => select(0));
+}
+
 export function attachUpdates({api, el, context, onUpdated, scan, inclusions}) {
   const dialog = document.getElementById('updates');
   const list = document.getElementById('update-list');
   const notice = document.getElementById('update-message');
   const rows = new Map();
   const pending = new Set();
+  const datasets = document.getElementById('datasets');
+  if (document.getElementById('statistics-tab')) attachStatistics(dialog, api, el, refresh);
   let timer;
   let current;
   let request = 0;
@@ -126,7 +250,7 @@ export function attachUpdates({api, el, context, onUpdated, scan, inclusions}) {
         }
       }
       const busy = context().scanning || Object.values(data).some(item => item.refreshing);
-      if (id === request && (dialog.open || pending.size)) {
+      if (id === request && ((dialog.open && !datasets.hidden) || pending.size)) {
         const remaining = Object.values(data).map(item => item.nextAt - now()).filter(n => n > 0);
         const nextMinute = Math.min(60, ...remaining.map(n => n % 60 || 60));
         timer = setTimeout(() => refresh(), busy ? 1500 : nextMinute * 1000 + 100);
@@ -135,7 +259,7 @@ export function attachUpdates({api, el, context, onUpdated, scan, inclusions}) {
       if (id !== request) return;
       notice.textContent = error.message;
       notice.hidden = false;
-      if (dialog.open || pending.size) timer = setTimeout(() => refresh(), 5000);
+      if ((dialog.open && !datasets.hidden) || pending.size) timer = setTimeout(() => refresh(), 5000);
     }
   }
 
