@@ -6,6 +6,7 @@ __pycache__/
 .env.*
 !.env.example
 var/
+instance/
 *.sqlite*
 *.log
 playwright-*.png
