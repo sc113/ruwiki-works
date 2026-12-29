@@ -1,0 +1,54 @@
+<svg viewBox="0 0 400 280" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="card-back" x2=".8" y2="1">
+      <stop stop-color="#ffd6ff"/><stop offset=".45" stop-color="#ce8fff"/><stop offset="1" stop-color="#7853df"/>
+    </linearGradient>
+    <linearGradient id="card-middle" x2=".75" y2="1">
+      <stop stop-color="#c1ffff"/><stop offset=".5" stop-color="#67ddd9"/><stop offset="1" stop-color="#4987df"/>
+    </linearGradient>
+    <linearGradient id="card-face" x2=".75" y2="1">
+      <stop stop-color="#fff"/><stop offset=".55" stop-color="#dde7ff"/><stop offset="1" stop-color="#a497fa"/>
+    </linearGradient>
+    <linearGradient id="card-picture" x2=".75" y2="1">
+      <stop stop-color="#91dff5"/><stop offset="1" stop-color="#a29afa"/>
+    </linearGradient>
+    <filter id="card-shadow" x="-.5" y="-.5" width="2" height="2">
+      <feDropShadow dy="10" stdDeviation="10" flood-color="#130d55" flood-opacity=".35"/>
+    </filter>
+  </defs>
+  <g stroke="#d7ccff" stroke-width="1.25" opacity=".55" stroke-dasharray="4 8" class="signals">
+    <path d="M-8 71h38q9 0 9 9v43q0 9 9 9h43M293 94h58q9 0 9-9V54q0-9 9-9h40M284 180h125M-8 215h119"/>
+  </g>
+  <g class="stack" filter="url(#card-shadow)">
+    <g transform="translate(201 139) rotate(17) translate(-48 -100)">
+      <rect width="146" height="184" rx="15" fill="url(#card-back)" stroke="#ffdcff" stroke-width="2"/>
+      <path d="M19 24h108M19 44h70M19 58h106" stroke="#7344aa" stroke-width="7" stroke-linecap="round" opacity=".6"/>
+    </g>
+    <g transform="translate(183 138) rotate(-17) translate(-108 -86)">
+      <rect width="146" height="184" rx="15" fill="url(#card-middle)" stroke="#bfedff" stroke-width="2"/>
+      {% for y in range(24,160,20) %}
+      <rect x="14" y="{{ y }}" width="110" height="7" rx="3.5" fill="#174980" opacity=".38"/>
+      {% endfor %}
+    </g>
+    <g transform="translate(119 45) rotate(-2 80 96)" filter="url(#card-shadow)">
+      <rect y="4" width="158" height="191" rx="16" fill="#6957ce"/>
+      <rect width="158" height="191" rx="16" fill="url(#card-face)" stroke="white" stroke-width="2"/>
+      <path d="M21 21h82" stroke="#48438a" stroke-width="9" stroke-linecap="round"/>
+      <g transform="translate(115 14)">
+        {% for x,w,c in [(0,3,'#9b4657'),(5,2,'#9b4657'),(9,4,'#529368'),(15,2,'#529368'),(19,5,'#4869ac'),(26,2,'#4869ac')] %}
+        <path d="M{{ x }} 0v15" stroke="{{ c }}" stroke-width="{{ w }}"/>
+        {% endfor %}
+      </g>
+      <rect x="16" y="39" width="126" height="64" rx="7" fill="url(#card-picture)"/>
+      <circle cx="112" cy="58" r="10" fill="#ffefdb"/>
+      <path d="m16 93 38-38 32 32 15-12 41 21q0 7-7 7H23q-7 0-7-7Z" fill="#7970cd"/>
+      <path d="m16 93 31-15 17 10 18-14 40 29H23q-7 0-7-7Z" fill="#5255ac"/>
+      {% for y,w in [(119,63),(138,45),(157,54),(176,65)] %}
+      <path d="M20 {{ y }}h33" stroke="#514b99" stroke-width="7" stroke-linecap="round"/>
+      <path d="M74 {{ y }}h{{ w }}" stroke="#8583ca" stroke-width="7" stroke-linecap="round"/>
+      {% endfor %}
+    </g>
+    <circle cx="277" cy="196" r="29" fill="#264585" stroke="#c1ffff" stroke-width="2"/>
+    <path d="M265 196h24m-12-12v24" stroke="#a1fff1" stroke-width="5" stroke-linecap="round"/>
+  </g>
+</svg>

@@ -10,7 +10,7 @@
 </head>
 <body>
   <div class="backdrop" aria-hidden="true">
-    <div class="scene bot"></div><div class="scene map"></div>
+    <div class="scene bot"></div><div class="scene map"></div><div class="scene cards"></div>
     <canvas></canvas>
   </div>
   <header>
@@ -37,7 +37,8 @@
     <nav aria-label="Проекты">
       {% for theme, target, title, description in [
         ('bot', url_for('index'), 'Ботоработы', 'Задачи, запуски и отчёты бота'),
-        ('map', url_for('rules_map'), 'Карта правил', 'Правила, руководства и связи между ними')
+        ('map', url_for('rules_map'), 'Карта правил', 'Правила, руководства и связи между ними'),
+        ('cards', kartoteka, 'Картотека', 'Шаблоны-карточки, TemplateData и Викиданные')
       ] %}
       <a class="tile {{ theme }}" href="{{ target }}" data-theme="{{ theme }}">
         <div class="art" aria-hidden="true">{% include theme + '.svg' %}</div>

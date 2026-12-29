@@ -37,7 +37,7 @@ def client(settings, store, live):
 
 def test_catalog_and_bot_navigation(client):
     html = client.get("/").text
-    for url in ("/bot-works", "/rules-map", "/login"):
+    for url in ("/bot-works", "/rules-map", "/kartoteka", "/login"):
         assert f'href="{url}"' in html
     for url in ("/bot-works", "/bot-works/", "/bot-works/processors/maintenance",
                 "/bot-works/tasks/overview-fragment", "/bot-works/static/app.js", "/healthz"):
@@ -50,7 +50,24 @@ def test_catalog_and_bot_navigation(client):
     assert 'href="/login"' not in bot and 'href="/bot-works/login"' not in bot
     assert 'href="/bot-works/processors/' in bot and 'href="/bot-works/static/' in bot
     assert 'href="/rules-map/login"' not in client.get("/rules-map").text
-    assert html.count('class="tile ') == 2
+    assert html.count('class="tile ') == 3
+
+
+def test_kartoteka_routes_are_isolated(client, monkeypatch):
+    from kartoteka import app as cards
+    monkeypatch.setattr(cards.app, "testing", True)
+    for path in ("/kartoteka", "/kartoteka/?template=Блюдо&tab=repair"):
+        page = client.get(path)
+        assert page.status_code == 200
+        assert 'src="/kartoteka/static/app.js"' in page.text
+        assert 'data-root="/kartoteka"' in page.text
+        assert 'href="/kartoteka"' in page.text and 'href="/"' in page.text
+        assert "Set-Cookie" not in page.headers
+    assert client.get("/kartoteka/static/draft.mjs").mimetype == "text/javascript"
+    response = client.get("/kartoteka/api/template")
+    assert response.status_code == 422 and response.json["error"]
+    assert response.headers["Cache-Control"] == "no-store"
+    assert client.get("/kartoteka/admin").status_code == 404
 
 
 @pytest.mark.parametrize("old,new", [

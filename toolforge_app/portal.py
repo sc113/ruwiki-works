@@ -1,18 +1,21 @@
 """Каталог и общие маршруты Ruwiki Works."""
 
 from flask import Blueprint, redirect, render_template, request, session
+from werkzeug.middleware.dispatcher import DispatcherMiddleware
 
 from .auth import authenticated_admin
 from .rules_map import register_map
 from .web import create_app as create_bot_app
 
 BOT = "/bot-works"
+KARTOTEKA = "/kartoteka"
 catalog = Blueprint("catalog", __name__, static_folder="static", static_url_path="/catalog")
 
 
 @catalog.get("/")
 def home():
-    return render_template("catalog.html", owner=session["username"] if authenticated_admin() else None)
+    return render_template("catalog.html", owner=session["username"] if authenticated_admin() else None,
+                           kartoteka=KARTOTEKA)
 
 
 def old_address(**kwargs):
@@ -30,6 +33,9 @@ def create_app(settings=None, store=None, *, admin_preview=False):
         return app
     app.register_blueprint(catalog)
     register_map(app)
+    # Отдельное приложение без доступа к сессии владельца и обработчикам боторабот.
+    from kartoteka.app import app as cards
+    app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {KARTOTEKA: cards})
 
     # Сохранить старые ссылки и методы форм, включая фильтры, отчёты и открытые вкладки.
     for rule in list(app.url_map.iter_rules()):

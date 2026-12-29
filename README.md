@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | [Ботоработы](https://ruwiki-works.toolforge.org/bot-works) | Обработка страниц, расписание бота, отчёты и история запусков | [bot-works](bot-works/) |
 | [Карта правил](https://ruwiki-works.toolforge.org/rules-map) | Правила, руководства, соглашения проектов и связи между ними | [rules-map](rules-map/) |
+| [Картотека](https://ruwiki-works.toolforge.org/kartoteka) | Проверка шаблонов-карточек, редактор TemplateData и подбор свойств Викиданных | [kartoteka](kartoteka/) |
 
 В [toolforge_app](toolforge_app/) находятся каталог, общая сессия Wikimedia OAuth, планировщик, монитор и хранилище. Старые адреса отчётов и `/rulesmap` перенаправляются в соответствующий раздел. Вход доступен только владельцу. Кнопка входа находится в каталоге. Прямые адреса `/bot-works/login` и `/rules-map/login` возвращают в выбранный раздел. Выход завершает общую сессию.
 
@@ -20,7 +21,7 @@
 
 ## Локальный запуск
 
-Python 3.11 или новее:
+В сборке используется Python 3.13.
 
 ```powershell
 python -m venv .venv
@@ -43,6 +44,7 @@ Copy-Item .env.example .env
 
 ```powershell
 .venv\Scripts\python.exe -m pytest -q
+node --test kartoteka/tests/*.test.mjs
 ```
 
 ## Документация
@@ -58,4 +60,4 @@ Copy-Item .env.example .env
 
 ## Лицензия
 
-[MIT](LICENSE). Для карты также действуют [условия использования библиотек и материалов Википедии](rules-map/README.md#источники-и-лицензии). Учётные данные, локальная база, снимки и рабочие журналы исключены из репозитория.
+[MIT](LICENSE). Для карты также действуют [условия использования библиотек и материалов Википедии](rules-map/README.md#источники-и-лицензии). Заставка «Картотеки» использует [Paper Shaders под Apache 2.0](kartoteka/static/vendor/paper-shaders/LICENSE). Учётные данные, локальная база, снимки и рабочие журналы исключены из репозитория.

@@ -27,7 +27,8 @@ function illuminate(tile, theme) {
 
   const palette = {
     bot: ['#9bedff', '#6ca4ff', '#fff'],
-    map: ['#3669dc', '#169580', '#e77b26', '#955bc4', '#d85377']
+    map: ['#3669dc', '#169580', '#e77b26', '#955bc4', '#d85377'],
+    cards: ['#52d3ef', '#e7a4ff', '#73e6cd', '#fff']
   }[theme];
   const color = () => palette[Math.floor(Math.random() * palette.length)];
   const sparks = Array.from({length: 145}, (_, i) => {
@@ -74,6 +75,15 @@ function illuminate(tile, theme) {
         ctx.strokeStyle = '#9dd6ff52';
         ctx.stroke();
         circle(run(u), rise(u), p.size * .37);
+      } else if (theme === 'cards') {
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(sway * .35);
+        ctx.strokeStyle = p.color;
+        ctx.beginPath();
+        ctx.roundRect(-p.size * 2, -p.size * 2.5, p.size * 4, p.size * 5, p.size * .6);
+        ctx.stroke();
+        ctx.restore();
       } else {
         ctx.beginPath();
         for (const q of points) {
