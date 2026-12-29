@@ -9,6 +9,7 @@ import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from hashlib import sha256
 from pathlib import Path
 from threading import BoundedSemaphore, Lock, Thread
 from uuid import uuid4
@@ -24,14 +25,28 @@ from .wiki import (
     property_metadata, scan, search_cards, template_data,
 )
 
+
+def static_version():
+    # Relative imports and CSS URLs inherit the version of the entire directory.
+    directory = Path(__file__).with_name("static")
+    digest = sha256()
+    for path in sorted(directory.rglob("*")):
+        if path.is_file():
+            digest.update(path.relative_to(directory).as_posix().encode())
+            digest.update(sha256(path.read_bytes()).digest())
+    return digest.hexdigest()[:16]
+
+
 mimetypes.add_type("text/javascript", ".mjs")
-app = Flask(__name__)
+home = os.environ.get("TOOL_DATA_DIR")
+app = Flask(__name__, static_url_path=f"/static/{static_version()}" if home else "/static")
 app.json.sort_keys = False  # Source order matters when TemplateData omits paramOrder.
 app.json.ensure_ascii = False
 app.config["MAX_CONTENT_LENGTH"] = 8192
 DATA_DIR = Path(app.instance_path) / "kartoteka"
 DB_DIR = DATA_DIR
-if home := os.environ.get("TOOL_DATA_DIR"):
+if home:
+    app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 365 * 86400
     DATA_DIR = Path(home) / "kartoteka"
     # Keep SQLite locks on the local filesystem, outside the shared NFS mount.
     DB_DIR = Path(tempfile.gettempdir()) / "kartoteka"

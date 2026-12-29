@@ -56,14 +56,15 @@ def test_catalog_and_bot_navigation(client):
 def test_kartoteka_routes_are_isolated(client, monkeypatch):
     from kartoteka import app as cards
     monkeypatch.setattr(cards.app, "testing", True)
+    assets = "/kartoteka" + cards.app.static_url_path
     for path in ("/kartoteka", "/kartoteka/?template=Блюдо&tab=repair"):
         page = client.get(path)
         assert page.status_code == 200
-        assert 'src="/kartoteka/static/app.js"' in page.text
+        assert f'src="{assets}/app.js"' in page.text
         assert 'data-root="/kartoteka"' in page.text
         assert 'href="/kartoteka"' in page.text and 'href="/"' in page.text
         assert "Set-Cookie" not in page.headers
-    assert client.get("/kartoteka/static/draft.mjs").mimetype == "text/javascript"
+    assert client.get(assets + "/draft.mjs").mimetype == "text/javascript"
     response = client.get("/kartoteka/api/template")
     assert response.status_code == 422 and response.json["error"]
     assert response.headers["Cache-Control"] == "no-store"
