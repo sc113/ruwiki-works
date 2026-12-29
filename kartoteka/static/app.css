@@ -892,7 +892,7 @@ th, td { font-size: var(--type-table); line-height: 1.45; }
 thead th { background: var(--table-head); color: var(--text); font-weight: 600; }
 tbody td { overflow-wrap: anywhere; }
 tbody td .muted { font-size: inherit; }
-:where(tbody tr:nth-child(even)) td { background: var(--stripe); }
+:where(tbody tr:nth-child(even of :not([hidden]))) td { background: var(--stripe); }
 tbody tr:is(:hover, :focus-within) td { background: var(--hover); }
 #parameter-table { table-layout: auto; border-spacing: 0; border-collapse: separate; }
 #parameter-table col:is([data-column=alias], [data-column=code], [data-column=type], [data-column=actions], .empty-column) { width: 1%; }

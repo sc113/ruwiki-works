@@ -440,8 +440,14 @@ function closeDrafts() {
   }
 }
 
+function clearRanking() {
+  newFieldChoices = [];
+  for (const id of RANK_GROUPS) $(id + '-rows').replaceChildren();
+}
+
 function selectCard(info) {
   ++state.generation;
+  clearRanking();
   Object.assign(state, {info, card: null, td: null, draft: null, undo: [], rating: null, codeChanges: [], codeUndo: [],
     columns: new Map(), suggestions: new Map(), ratingLoading: false, ratingChecked: false, newFields: new Map(), newFieldProperty: null});
   if ($('property-picker').open) $('property-picker').close();
@@ -578,6 +584,7 @@ function restoreLocation() {
   if (!state.info) return;
   ++state.generation;
   state.info = state.card = state.rating = null;
+  clearRanking();
   for (const id of ['selection', 'analysis-toolbar', 'analysis']) $(id).hidden = true;
   closeDrafts();
   setWorkflow(ACTIONS[0], {updateUrl: false});
@@ -2172,19 +2179,24 @@ let externalLinks;
 let checkingExternal = false;
 let externalError = '';
 
-function renderExternalLinks() {
+function renderExternalLinks({countsOnly = false} = {}) {
   const cells = $('external-properties-rows').querySelectorAll('[data-external-id]');
   let found = 0;
   let eligible = 0;
   for (const cell of cells) {
+    const visible = !cell.parentElement.hidden;
     if (INACTIVE_EXTERNAL_LINKS.has(cell.dataset.externalId)) {
+      if (countsOnly) continue;
       cell.textContent = 'Н/д';
       cell.dataset.tooltip = 'Исключено из сверки с шаблоном «Внешние ссылки»';
       continue;
     }
-    eligible++;
     const groups = externalLinks?.properties[cell.dataset.externalId];
-    if (groups) found++;
+    if (visible) {
+      eligible++;
+      if (groups) found++;
+    }
+    if (countsOnly) continue;
     cell.classList.toggle('rank-bound', Boolean(groups));
     cell.textContent = groups ? 'Есть' : externalLinks ? 'Нет' : checkingExternal ? '…' : '—';
     cell.dataset.tooltip = groups ? 'Шаблон «Внешние ссылки» · ' + groups.join(' · ')
@@ -2267,6 +2279,7 @@ function rankRow(prop, binding, drafted, external) {
     fields.append(target);
   } else fields.append(emptyValue());
   const row = el('tr', '', binding ? 'linked' : '');
+  row.dataset.pid = prop.id;
   const maintenance = EXCLUDED_NEW_FIELDS.has(prop.id);
   if (maintenance || (external && INACTIVE_EXTERNAL_LINKS.has(prop.id))) row.classList.add('rank-inactive');
   const action = el('td', '', 'rank-new-cell');
@@ -2310,14 +2323,25 @@ function renderRankingColumns(id) {
     markers.prepend(columnButton('Описания', 'descriptions', state.rankingDescriptions, body.id, true));
   }
   section.querySelector('thead').replaceChildren(header);
-  renderTableWidth($('ranking-body'));
   body.hidden = !visible.size;
   for (const [index, [, key]] of columns.entries()) {
     for (const row of body.rows) row.cells[index].hidden = !visible.has(key);
   }
 }
 
-function renderRanking() {
+function filterRankRows(body, properties) {
+  const ids = new Set(properties.map(prop => prop.id));
+  const rows = Array.from(body.rows);
+  // A wider search or a different top 50 may require rows that have not been built yet.
+  if (rows.filter(row => ids.has(row.dataset.pid)).length !== ids.size) return false;
+  for (const row of rows) {
+    const hidden = !ids.has(row.dataset.pid);
+    if (row.hidden !== hidden) row.hidden = hidden;
+  }
+  return true;
+}
+
+function renderRanking({filterOnly = false} = {}) {
   if (!state.rating || state.workflow !== 'new') return;
   const connected = new Map();
   for (const row of state.card.rows) {
@@ -2349,20 +2373,29 @@ function renderRanking() {
   }
   const limit = state.allMainProperties ? main.length : RANKING_PREVIEW;
   newFieldChoices = [];
-  for (const [id, properties, visible] of [
+  for (const [id, properties, displayed] of [
     ['main-properties', main, main.slice(0, limit)], ['external-properties', external, external],
     ['media-ratings', ratings, ratings],
   ]) {
     const details = $(id);
     details.hidden = !properties.length;
     $(`${id}-count`).textContent = count(properties.length);
-    const displayed = details.open ? visible : [];
+    if (!details.open) {
+      $(id + '-rows').replaceChildren();
+      continue;
+    }
     newFieldChoices.push(...displayed.filter(isCandidate));
     const isExternal = id === 'external-properties';
-    $(`${id}-rows`).replaceChildren(...displayed.map(prop => rankRow(prop, connected.get(prop.id), drafted.has(prop.id), isExternal)));
-    if (isExternal && details.open) renderExternalLinks();
+    const body = $(id + '-rows');
+    if (filterOnly && filterRankRows(body, displayed)) {
+      if (isExternal) renderExternalLinks({countsOnly: true});
+      continue;
+    }
+    body.replaceChildren(...displayed.map(prop => rankRow(prop, connected.get(prop.id), drafted.has(prop.id), isExternal)));
+    if (isExternal) renderExternalLinks();
     renderRankingColumns(id);
   }
+  renderTableWidth($('ranking-body'));
   $('ranking-empty').hidden = main.length + ratings.length + external.length > 0;
   $('ranking-more').hidden = main.length <= RANKING_PREVIEW;
   const expand = $('show-all-properties');
@@ -2537,7 +2570,10 @@ for (const id of RANK_GROUPS) {
     }
     const preferences = state.rankingColumns.get(id) ?? new Map();
     state.rankingColumns.set(id, preferences);
-    toggleColumn(button, preferences, header, () => renderRankingColumns(id));
+    toggleColumn(button, preferences, header, () => {
+      renderRankingColumns(id);
+      renderTableWidth($('ranking-body'));
+    });
   });
 }
 $('show-all-properties').addEventListener('click', () => {
@@ -2600,7 +2636,9 @@ $('clear-parameter-filters').addEventListener('click', () => {
   renderParameters();
   $('parameter-search').focus();
 });
-for (const id of ['property-search', 'only-candidates', 'hide-identifiers']) $(id).addEventListener('input', renderRanking);
+for (const id of ['property-search', 'only-candidates', 'hide-identifiers']) {
+  $(id).addEventListener('input', () => renderRanking({filterOnly: true}));
+}
 for (const button of document.querySelectorAll('[data-close]')) button.addEventListener('click', () => $(button.dataset.close).close());
 window.addEventListener('popstate', restoreLocation);
 const analysisToolbar = $('analysis-toolbar');
