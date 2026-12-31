@@ -156,6 +156,18 @@ def test_old_urls(client, old, new):
     assert response.status_code == 308 and response.location == new
 
 
+def test_notification_links_use_bot_prefix_once(client, store):
+    with client.session_transaction() as state:
+        state.update(username="admin", csrf="token")
+    store.sync_notifications({"old": dict(title="Запуск", message="Архив", target="/runs?task=obkat")}, time.time())
+    page = client.get("/bot-works/notifications")
+    assert page.status_code == 200
+    assert 'href="/bot-works/runs?task=obkat"' in page.text
+    assert 'action="/bot-works/admin/notifications/' in page.text
+    assert 'href="/runs' not in page.text
+    assert "/bot-works/bot-works/" not in page.text
+
+
 @pytest.mark.parametrize("path,target", [
     ("/login?next=//example.org", "/"), ("/bot-works/login", "/bot-works"),
     ("/rules-map/login", "/rules-map"), ("/rulesmap/admin", "/rules-map"),
