@@ -30,7 +30,7 @@ GitHub необязателен. Требование Toolforge — публик
 
 ## Способ развёртывания
 
-Актуальный [Quickstart](https://wikitech.wikimedia.org/wiki/Help:Toolforge/Quickstart) рекомендует новым инструментам **Build Service**: контейнер собирается из публичного репозитория и используется сайтом и Jobs. Для этого варианта подготовлены корневые `Procfile`, `.python-version` и `deploy/jobs.buildservice.yaml.example`. Основной порядок запуска — в [DEPLOY_BUILDSERVICE.md](DEPLOY_BUILDSERVICE.md). Реальная сборка, ToolsDB и OAuth будут проверены после создания tool account.
+Для **Build Service** из одного публичного репозитория собираются образ сайта и пара образов фоновых заданий, основной и резервный. Независимая проверка запускается на стандартном образе Python. Для этого варианта подготовлены корневые `Procfile`, `.python-version` и `deploy/jobs.buildservice.yaml.example`. Порядок запуска и проверки образов описан в [DEPLOY_BUILDSERVICE.md](DEPLOY_BUILDSERVICE.md).
 
 Альтернативный способ запуска — стандартный **Python webservice** с NFS и виртуальным окружением. Он также документирован Toolforge; `deploy/jobs.yaml.example` и `deploy/worker.sh` относятся именно к нему. Не нужно смешивать команды и пути этого варианта с контейнером Build Service. Выбор варианта не меняет логику сайта и очередь задач.
 

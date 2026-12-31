@@ -54,14 +54,20 @@ toolforge envvars create TOOLFORGE_SECRET_KEY
 
 ## 3. Сборка и создание таблиц
 
+Сайт, основной и резервный образы фоновых заданий собираются из корня одного репозитория под разными именами. При первой установке выполнить сборки по очереди и сверить ревизии исходников.
+
 ```bash
 toolforge build start https://github.com/sc113/ruwiki-works.git
+toolforge build show
+toolforge build start https://github.com/sc113/ruwiki-works.git --image-name workers
+toolforge build show
+toolforge build start https://github.com/sc113/ruwiki-works.git --image-name workers-reserve
 toolforge build show
 toolforge build logs
 toolforge jobs images
 ```
 
-Продолжать после успешной сборки. Проверить фактическое имя образа, обычно `tool-ruwiki-works/tool-ruwiki-works:latest`:
+После успешной сборки проверить имена образов. Для создания таблиц используется образ сайта.
 
 ```bash
 toolforge jobs run ruwiki-init --image tool-ruwiki-works/tool-ruwiki-works:latest --command setup-db --mount all --wait
@@ -70,6 +76,8 @@ toolforge jobs run ruwiki-init --image tool-ruwiki-works/tool-ruwiki-works:lates
 `setup-db` задан в `Procfile`; Jobs автоматически добавляет `launcher`. `--mount all` нужен для доступа к `replica.my.cnf`. Отдельное виртуальное окружение на NFS этому варианту не требуется. [Build Service](https://wikitech.wikimedia.org/wiki/Help:Toolforge/Build_Service).
 
 ## 4. Сайт, OAuth и фоновые задания
+
+`TOOLFORGE_PUBLIC_URL` указывает на корень сайта. Общие адреса `/oauth/callback` и `/healthz` сохраняются в корне. Интерфейс бота, его отчёты, формы и статика находятся под `/bot-works`. Процессы из `Procfile` запускаются из корня репозитория. Пакет `toolforge_app` подключает модули из подкаталогов `bot-works` и `rules-map`.
 
 ```bash
 toolforge webservice --mount all --health-check-path /healthz buildservice start
@@ -96,11 +104,26 @@ toolforge webservice restart
 
 После смены секрета сервера нужно повторно задать учётные данные. Если вход недоступен, команда `python -m toolforge_app clear-connection oauth`, выполненная в окружении приложения, убирает сохранённый через сайт OAuth и возвращает настройки окружения. Аналогично `clear-connection bot` возвращает серверный BotPassword. Режим записи эти команды не меняют.
 
-В `deploy/jobs.buildservice.yaml.example` заменить `TOOL_NAME` на выбранное имя; сохранить как `jobs.yaml` в каталоге инструмента:
+### Восстановление фоновых заданий
+
+Подготовить [резервную конфигурацию подключения](HEALTH.md#контроль-фоновых-процессов) и установить файлы из корня исходников на NFS. Процесс восстановления использует только стандартную библиотеку Python и запускается независимо от образов приложения.
+
+```bash
+python3 deploy/configure_recovery.py
+base="$HOME/.config/ruwiki-works"
+install -d -m 700 "$base/guard/deploy" "$base/guard/toolforge_app"
+install -m 600 deploy/recover_workers.py deploy/check_images.py "$base/guard/deploy/"
+install -m 600 toolforge_app/__init__.py toolforge_app/recovery.py "$base/guard/toolforge_app/"
+```
+
+В `$base/worker-images.json` записать объект с полями `primary` и `reserve`. Для каждого взять полный адрес из правой колонки `toolforge jobs images`, включая имя реестра, `:latest@sha256:` и все 64 цифры digest. Использовать только пару из одной ревизии Git. Файл заменить атомарно с правами 0600.
+
+При первой установке в `deploy/jobs.buildservice.yaml.example` заменить `TOOL_NAME` на выбранное имя и сохранить как `jobs.yaml` в каталоге инструмента. Три непрерывных задания используют `tool-ruwiki-works/workers:latest`, плановая проверка использует `python3.11`.
 
 ```bash
 toolforge jobs load jobs.yaml
 toolforge jobs list
+python3 deploy/check_images.py
 toolforge jobs logs ruwiki-executor -f
 ```
 
@@ -133,4 +156,12 @@ toolforge jobs restart ruwiki-monitor
 
 ## Обновление
 
-После публикации изменений выполнить новую сборку, дождаться успеха и перезапустить webservice и три задания с новым образом. Очередь и отчёты сохраняются в ToolsDB. Перед изменениями схемы делать резервную копию базы; `init-db` создаёт отсутствующие таблицы, но не заменяет миграции уже существующих колонок.
+Toolforge закрепляет за заданием конкретный digest. После смены тега старый образ может исчезнуть из реестра. Тогда при перезапуске контейнер останется в `ImagePullBackOff`, даже если до этого задание работало. Перезапуск с тем же digest проблему не решит.
+
+1. До и после обновления выполнить на бастионе от имени инструмента `python3 deploy/check_images.py` из каталога исходников. Проверка сверяет четыре Deployment с `toolforge jobs images`. Код 1 означает, что требуется проверить привязки. Оставшийся без тега образ может быть ещё доступен по digest.
+2. При изменениях только сайта собирать и обновлять только веб-образ. Сохранять параметры запуска, тома и проверки веб-сервиса.
+3. Для фоновых заданий чередовать пары `workers` и `workers-reserve` с `workers-next` и `workers-reserve-next`. Собирать свободную пару, предварительно сверив её с Deployment и настройками резерва. Проверить совпадение ревизий исходников и доступность обоих образов.
+4. Сохранить `toolforge jobs dump` и `worker-images.json` для отката. В копии описаний трёх непрерывных заданий изменить только поля `image` на новый основной образ с digest. Обновлять по одному через `toolforge jobs load --job ИМЯ ФАЙЛ`. Дождаться простоя исполнителя и сборщика карты перед их заменой. При замене исполнителя удерживать блокировки `execution` и `dispatcher` до завершения старого контейнера, затем освободить их для нового процесса. Обновить пару в `worker-images.json`. При изменении кода восстановления переустановить его на NFS.
+5. Проверить готовность контейнеров, `/healthz/workers/monitor`, `/healthz/workers/executor`, свежесть сигналов, продвижение очереди и очередной опрос. При необходимости вернуть предыдущий образ из сохранённого описания задания, предварительно проверив его доступность.
+
+Очередь и отчёты сохраняются в ToolsDB. Перед изменениями схемы делать резервную копию базы. `init-db` создаёт отсутствующие таблицы и не заменяет миграции существующих колонок.

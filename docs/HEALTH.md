@@ -45,4 +45,10 @@ python -m toolforge_app check-health monitor
 
 Команды только читают состояние и возвращают код 0/1. HTTP-проверки `/healthz/workers/executor` и `/healthz/workers/monitor` возвращают 200/503; `/healthz` отдельно проверяет сайт и базу.
 
-В `deploy/jobs.yaml.example` добавлены проверки через `deploy/health-check.sh`. Toolforge умеет перезапускать непрерывное задание при отказе его проверки; параметры и поведение описаны в [официальной документации Jobs](https://wikitech.wikimedia.org/wiki/Help:Toolforge/Running_jobs#Configuring_health_checks_for_jobs). Настройка `emails: onfailure` сохранена. Реальные проверки Toolforge начнут действовать после загрузки файла заданий в созданный инструмент.
+В Build Service [проверки Toolforge Jobs](https://wikitech.wikimedia.org/wiki/Help:Toolforge/Running_jobs#Configuring_health_checks_for_jobs) вызывают `health-executor` и `health-monitor`. Если уже запущенный процесс перестал отвечать, Toolforge перезапускает контейнер. Для варианта с виртуальным окружением на NFS используется `deploy/health-check.sh`.
+
+### Если исчез образ
+
+Каждые три минуты отдельное задание `workers-recovery` проверяет Deployment монитора, исполнителя и сборщика карты. Оно работает на стандартном образе Python. Замена возможна только при одном остановившемся контейнере с `ErrImagePull` или `ImagePullBackOff`, совпадении основного digest с настройкой, подтверждении отсутствия образа в Harbor и доступности резерва. Изменение версии Deployment прерывает замену. При сетевой ошибке проверка повторится по расписанию. Работающие контейнеры, настройки записи, блокировки и очередь не изменяются.
+
+После перехода на резерв проверить `toolforge jobs list`, `kubectl get deployments` и `python3 deploy/check_images.py`. Переключение меняет текущий Deployment. Перед повторной загрузкой описания из Jobs подготовить новую пару образов по [инструкции обновления](DEPLOY_BUILDSERVICE.md#обновление). При недоступности обоих образов, NFS или Kubernetes переключение невозможно.

@@ -1,8 +1,8 @@
 # Replace TOOL_NAME with the tool account name. Check the image with jobs images.
-# Build the image before loading these jobs. Configuration comes from envvars.
+# Build with --image-name workers. Keep the web image separate.
 # NFS supplies replica.my.cnf for the ToolsDB connection.
 - name: ruwiki-executor
-  image: tool-TOOL_NAME/tool-TOOL_NAME:latest
+  image: tool-TOOL_NAME/workers:latest
   command: executor
   continuous: true
   health-check-script: launcher health-executor
@@ -10,18 +10,27 @@
   mem: 512Mi
   emails: onfailure
 - name: ruwiki-monitor
-  image: tool-TOOL_NAME/tool-TOOL_NAME:latest
+  image: tool-TOOL_NAME/workers:latest
   command: monitor
   continuous: true
   health-check-script: launcher health-monitor
   mount: all
-  mem: 256Mi
+  mem: 512Mi
   emails: onfailure
 - name: rulesmap-update
-  image: tool-TOOL_NAME/tool-TOOL_NAME:latest
+  image: tool-TOOL_NAME/workers:latest
   command: rulesmap-update
   continuous: true
   mount: all
   mem: 1Gi
   cpu: 1
   emails: onfailure
+- name: workers-recovery
+  image: python3.11
+  command: python3 /data/project/TOOL_NAME/.config/ruwiki-works/guard/deploy/recover_workers.py
+  schedule: '*/3 * * * *'
+  mount: all
+  no-filelog: true
+  timeout: 100
+  mem: 128Mi
+  cpu: 0.1

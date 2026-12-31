@@ -57,25 +57,30 @@ def restart_available():
         return False
 
 
+def cluster_connection():
+    directory = tool_directory()
+    config = private_configuration()
+    if not directory or not config or not config.get('control'):
+        raise RecoveryError('Process control is not configured')
+    control = config['control']
+    server = control['server']
+    if server != 'https://k8s.tools.eqiad1.wikimedia.cloud:6443':
+        raise RecoveryError('Unexpected cluster')
+    # Toolforge's internal CA omits AKI. Explicit TLS client policy keeps
+    # CA/hostname/expiry verification without Python 3.13's extra RFC checks.
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_verify_locations(cadata=control['certificate_authority'])
+    context.load_cert_chain(directory / '.toolskube/client.crt', directory / '.toolskube/client.key')
+    return directory, server, context
+
+
 def restart_process(component):
     """Roll out exactly one known Deployment. Never retry an ambiguous response."""
     if component not in TARGETS:
         raise RecoveryError('Unknown process')
     try:
-        directory = tool_directory()
-        config = private_configuration()
-        if not directory or not config or not config.get('control'):
-            raise RecoveryError('Process control is not configured')
-        control = config['control']
-        server = control['server']
-        if server != 'https://k8s.tools.eqiad1.wikimedia.cloud:6443':
-            raise RecoveryError('Unexpected cluster')
-        # Toolforge's internal CA omits AKI. Explicit TLS client policy keeps
-        # CA/hostname/expiry verification without Python 3.13's extra RFC checks.
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        context.minimum_version = ssl.TLSVersion.TLSv1_2
-        context.load_verify_locations(cadata=control['certificate_authority'])
-        context.load_cert_chain(directory / '.toolskube/client.crt', directory / '.toolskube/client.key')
+        directory, server, context = cluster_connection()
         target = TARGETS[component] or directory.name
         namespace = 'tool-' + directory.name
         url = f'{server}/apis/apps/v1/namespaces/{namespace}/deployments/{target}'
