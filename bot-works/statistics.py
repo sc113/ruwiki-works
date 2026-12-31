@@ -71,6 +71,7 @@ def statistics(store, zone, month=None, now=None):
         today=public_bucket(days.get(current.strftime('%Y-%m-%d'), bucket())),
         days=[dict(date=date, **public_bucket(value)) for date, value in reversed(list(days.items()))
               if date <= current.strftime('%Y-%m-%d')],
-        months=[dict(date=date, **public_bucket(value)) for date, value in reversed(list(months.items()))],
+        months=[dict(date=date, **public_bucket(value)) for date, value in reversed(months.items())
+                if value['runs'] or value['edits']],
         tasks=[dict(task=get_task(slug), module=get_processor(get_task(slug).processor), **public_bucket(value))
                for slug, value in tasks.items()], since=store.statistics_since())

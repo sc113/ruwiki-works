@@ -52,6 +52,31 @@ def test_moscow_midnight_cross_month_edits_and_partial_failure(settings, store):
     assert october_first['articles'] == 1
 
 
+def test_months_skip_gaps_within_twelve_calendar_months(settings, store):
+    saved_run(store, settings, start='2025-12-31T23:59:59',
+              events=[edit(settings, 'A', '2026-01-01T00:00:01')])
+    saved_run(store, settings, start='2026-10-01T03:00:00', dry=True)
+    saved_run(store, settings, start='2026-12-01T03:00:00')
+    data = statistics(store, settings.zone, now=at(settings, '2026-12-02T12:00:00'))
+    assert [(row['date'], row['runs'], row['edits']) for row in data['months']] == [
+        ('2026-12', 1, 0), ('2026-10', 1, 0), ('2026-01', 0, 1)]
+    assert [row['date'] for row in data['days']] == ['2026-12-02', '2026-12-01']
+
+
+def test_month_picker_can_show_older_history_and_empty_periods(settings, store):
+    saved_run(store, settings, start='2023-12-01T00:00:00')
+    saved_run(store, settings, start='2024-01-01T00:00:00')
+    saved_run(store, settings, start='2025-01-01T00:00:00')
+    client = create_app(settings, store).test_client()
+    page = client.get('/statistics?view=months&month=2024-12').get_data(as_text=True)
+    assert 'name="view" value="months"' in page
+    assert 'href="/statistics?month=2024-01"' in page
+    assert '12.2023</a>' not in page and '01.2025</a>' not in page
+    assert '11.2024</a>' not in page
+    empty = client.get('/statistics?view=months&month=2023-11').get_data(as_text=True)
+    assert 'За эти 12 месяцев не было запусков и правок.' in empty
+
+
 def test_statistics_has_no_fixed_recent_runs_cutoff(settings, store):
     for index in range(105):
         saved_run(store, settings, events=[edit(settings, 'A')])
