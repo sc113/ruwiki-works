@@ -30,9 +30,28 @@ document.querySelectorAll('[data-section-nav]').forEach((select) => {
 });
 const healthPanel = document.getElementById('system-health');
 const adminSystemPanel = document.getElementById('admin-system-status');
+function pollPanel(refresh, activeMs, idleMs) {
+  let timer;
+  const schedule = () => {
+    const active = document.querySelector(
+      '.system-current, .badge.running, .queue-position, .live-run-progress, .journal-waiting, [data-finished="false"]'
+    );
+    timer = setTimeout(poll, active ? activeMs : idleMs);
+  };
+  const poll = () => {
+    if (document.hidden) return;
+    refresh();
+    schedule();
+  };
+  document.addEventListener('visibilitychange', () => {
+    clearTimeout(timer);
+    if (!document.hidden) poll();
+  });
+  if (!document.hidden) schedule();
+}
 if (adminSystemPanel) {
   let refreshing = false;
-  setInterval(async () => {
+  pollPanel(async () => {
     if (refreshing || submittingCommand || document.hidden || adminSystemPanel.contains(document.activeElement)) return;
     refreshing = true;
     try {
@@ -45,11 +64,11 @@ if (adminSystemPanel) {
       }
     } catch { /* Preserve the last confirmed state. */ }
     finally { refreshing = false; }
-  }, 5000);
+  }, 5000, 15000);
 }
 if (healthPanel) {
   let refreshing = false;
-  setInterval(async () => {
+  pollPanel(async () => {
     if (refreshing || submittingCommand || document.hidden || healthPanel.contains(document.activeElement) || healthPanel.querySelector('details[open]')) return;
     refreshing = true;
     try {
@@ -57,7 +76,7 @@ if (healthPanel) {
       if (response.ok) healthPanel.innerHTML = await response.text();
     } catch { /* Preserve the last confirmed service state. */ }
     finally { refreshing = false; }
-  }, 10000);
+  }, 10000, 30000);
 }
 document.addEventListener("click", (event) => {
   document.querySelectorAll(".export-menu[open]").forEach((menu) => {
@@ -105,7 +124,7 @@ revealFragment();
 window.addEventListener("hashchange", revealFragment);
 document.querySelectorAll('.live-processing').forEach((panel) => {
   let refreshing = false;
-  setInterval(async () => {
+  pollPanel(async () => {
     if (refreshing || submittingCommand || document.hidden || panel.dataset.editing || panel.contains(document.activeElement) || panel.querySelector('details[open]')) return;
     refreshing = true;
     try {
@@ -116,7 +135,7 @@ document.querySelectorAll('.live-processing').forEach((panel) => {
       }
     } catch { /* Keep the last confirmed status until connectivity returns. */ }
     finally { refreshing = false; }
-  }, 3000);
+  }, 3000, 15000);
 });
 function followOutput(panel, previous) {
   const output = panel.querySelector('.console-output');
@@ -142,7 +161,7 @@ function liveJournal(panel, follow, refreshButton) {
     } catch { /* Preserve the last confirmed journal. */ }
     finally { refreshing = false; }
   };
-  setInterval(() => refresh(), 2000);
+  pollPanel(() => refresh(), 2000, 10000);
   follow.addEventListener('change', () => refresh(true));
   refreshButton?.addEventListener('click', () => refresh(true));
   followOutput(panel);
@@ -171,7 +190,7 @@ document.querySelectorAll('.activity-filters select, .activity-filters input[typ
 });
 document.querySelectorAll('.live-history').forEach((panel) => {
   let refreshing = false;
-  setInterval(async () => {
+  pollPanel(async () => {
     if (refreshing || document.hidden || panel.contains(document.activeElement) || window.getSelection()?.toString()) return;
     refreshing = true;
     try {
@@ -179,11 +198,11 @@ document.querySelectorAll('.live-history').forEach((panel) => {
       if (response.ok) panel.innerHTML = await response.text();
     } catch { /* Keep the last confirmed history. */ }
     finally { refreshing = false; }
-  }, 15000);
+  }, 15000, 30000);
 });
 if (overview) {
   let refreshing = false;
-  setInterval(async () => {
+  pollPanel(async () => {
     if (
       refreshing ||
       submittingCommand ||
@@ -206,7 +225,7 @@ if (overview) {
     } finally {
       refreshing = false;
     }
-  }, 15000);
+  }, 15000, 30000);
 }
 
 document.addEventListener('toggle', async (event) => {
