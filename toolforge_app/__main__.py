@@ -81,8 +81,17 @@ def main():
     snapshot.add_argument("source")
     args = parser.parse_args()
     settings = Settings.from_env()
-    store = Store(settings.database_url)
-    if args.command == 'maintain-storage':
+    probe = None
+    if args.command == "worker" and not args.once:
+        probe = {"all": "executor", "monitor": "monitor"}.get(args.task)
+    store = Store(settings.database_url, probe_component=probe)
+    if args.command == 'init-db':
+        from .storage import runs
+        # create_all добавляет индексы только для новых таблиц.
+        for index in runs.indexes:
+            index.create(store.engine, checkfirst=True)
+        print("Database initialized.")
+    elif args.command == 'maintain-storage':
         import json
         from .log_storage import maintain_storage, storage_usage
         with store.worker_lease(processor='storage-maintenance') as renew:
@@ -173,8 +182,6 @@ def main():
     elif args.command == "import-translation-logs":
         for slug, counts in import_logs(args.source, store).items():
             print(f"{slug}: {counts['total']} checked titles, {counts['added']} added. No wiki requests or edits.")
-    else:
-        print("Database initialized.")
 
 
 if __name__ == "__main__":

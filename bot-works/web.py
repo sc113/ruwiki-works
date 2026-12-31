@@ -62,7 +62,7 @@ def create_app(settings=None, store=None, *, admin_preview=False, bot_prefix='')
     if admin_preview and (settings.wiki_write or urlsplit(settings.public_url).scheme != "http"
                           or urlsplit(settings.public_url).hostname not in {"127.0.0.1", "localhost", "::1"}):
         raise ValueError("Admin preview requires a local HTTP URL and disabled wiki writes")
-    store = store or Store(settings.database_url)
+    store = store or Store(settings.database_url, pool_size=4)
     app = Flask(__name__, static_url_path=bot_prefix + "/static")
     app.jinja_loader = ChoiceLoader([app.jinja_loader, FileSystemLoader(ROOT / "toolforge_app" / "templates")])
     app.json.ensure_ascii = False

@@ -1,5 +1,14 @@
 """Shared administrator switches; process liveness is independent of permission."""
+import signal
 from dataclasses import replace
+from threading import Event
+
+
+def shutdown_event():
+    """Прервать ожидание при штатной остановке контейнера."""
+    stopping = Event()
+    signal.signal(signal.SIGTERM, lambda *_: stopping.set())
+    return stopping
 
 
 class ObservationPaused(Exception):

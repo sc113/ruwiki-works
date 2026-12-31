@@ -7,8 +7,9 @@ from contextlib import contextmanager
 from threading import RLock
 
 from sqlalchemy import (Boolean, Column, Float, ForeignKey, Integer, LargeBinary, MetaData, String, Table, or_,
-                        Text, case, create_engine, delete, func, insert, literal, select, update)
-from sqlalchemy.dialects.mysql import DOUBLE, LONGTEXT, LONGBLOB
+                        Index, Text, case, create_engine, delete, func, insert, literal, select, update)
+from sqlalchemy.dialects.mysql import DOUBLE, LONGTEXT, LONGBLOB, insert as mysql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from .run_status import normalize_run, status_expression
 
@@ -49,7 +50,10 @@ runs = Table("runs", metadata,
     Column("events", large_text, nullable=False, default="[]"),
     Column("summary", large_text, nullable=False, default="{}"),
     Column("report", large_text, nullable=False, default="{}"),
-    Column("table_text", large_text, nullable=False, default=""))
+    Column("table_text", large_text, nullable=False, default=""),
+    Index("ix_runs_status_processor", "status", "processor"),
+    Index("ix_runs_processor_started", "processor", "started_at", "kind"),
+    Index("ix_runs_started", "started_at"))
 run_payloads = Table("run_payloads", metadata,
     Column("key", String(64), primary_key=True),
     Column("data", LargeBinary().with_variant(LONGBLOB(), "mysql"), nullable=False),
@@ -107,15 +111,17 @@ def dump(value):
 
 
 class Store:
-    def __init__(self, url):
+    def __init__(self, url, *, pool_size=2, probe_component=None):
+        self.probe_component = probe_component
         self.report_cache = {}
         self.report_cache_lock = RLock()
         if url.startswith("sqlite:///var/"):
             from .config import ROOT
             (ROOT / "var").mkdir(exist_ok=True)
             url = "sqlite:///" + (ROOT / url.removeprefix("sqlite:///")).as_posix()
-        self.engine = create_engine(url, pool_pre_ping=True,
-            connect_args={"timeout": 30} if url.startswith("sqlite") else {})
+        options = (dict(connect_args={"timeout": 30}) if url.startswith("sqlite") else
+                   dict(pool_size=pool_size, max_overflow=0, pool_timeout=5, pool_recycle=540))
+        self.engine = create_engine(url, pool_pre_ping=True, **options)
         metadata.create_all(self.engine)
         with self.engine.begin() as conn:
             if not conn.execute(select(state.c.key).where(state.c.key == 'wiki:api_backoff')).first():
@@ -267,18 +273,20 @@ class Store:
                 self._set_state(conn, slug + ':inventory_checked', (value or {}).get('checked_at', 0))
             if field in {'inventory', 'result', 'legacy_import'}:
                 self._set_state(conn, slug + ':report_version', uuid.uuid4().hex)
+        if self.probe_component and key == self.probe_component + "_heartbeat":
+            # Сигнал контейнера действителен только после фиксации записи в базе.
+            from .probe import heartbeat_path
+            heartbeat_path(self.probe_component).touch()
 
     @staticmethod
     def _set_state(conn, key, value):
-        if conn.execute(select(state.c.key).where(state.c.key == key)).first():
-            conn.execute(update(state).where(state.c.key == key).values(value=dump(value)))
+        encoded = dump(value)
+        if conn.dialect.name == "sqlite":
+            stmt = sqlite_insert(state).values(key=key, value=encoded)
+            conn.execute(stmt.on_conflict_do_update(index_elements=[state.c.key], set_={"value": stmt.excluded.value}))
         else:
-            try:
-                with conn.begin_nested():
-                    conn.execute(insert(state).values(key=key, value=dump(value)))
-            except IntegrityError:
-                # The observer and executor can initialize the same state.
-                conn.execute(update(state).where(state.c.key == key).values(value=dump(value)))
+            stmt = mysql_insert(state).values(key=key, value=encoded)
+            conn.execute(stmt.on_duplicate_key_update(value=stmt.inserted.value))
 
     def connection_secret(self, name):
         with self.engine.connect() as conn:
@@ -695,12 +703,17 @@ class Store:
             expires = conn.execute(select(leases.c.expires_at).where(leases.c.key == processor)).scalar()
             return bool(expires and expires > (time.time() if now is None else now))
 
+    def running_processors(self):
+        with self.engine.connect() as conn:
+            return set(conn.execute(select(runs.c.processor).where(runs.c.status == "running")).scalars())
+
     def recover_runs(self, processor="obkat"):
         with self.engine.begin() as conn:
             recovered = [dict(row) for row in conn.execute(select(runs).where(
                 runs.c.status == "running", runs.c.processor == processor)).mappings()]
-            conn.execute(update(runs).where(runs.c.status == "running", runs.c.processor == processor).values(
-                status="interrupted", finished_at=time.time()))
+            if recovered:
+                conn.execute(update(runs).where(runs.c.status == "running", runs.c.processor == processor).values(
+                    status="interrupted", finished_at=time.time()))
         return recovered
 
     @contextmanager

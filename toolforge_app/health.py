@@ -5,13 +5,14 @@ from .processors import TASKS
 from .schedules import get_schedule, previous_task_time
 from .runtime import service_enabled
 from .task_snapshot import TaskSnapshot
+from .probe import MAX_AGE
 
 
 def component_health(settings, store, component, now=None):
     now = time.time() if now is None else now
     at = store.get_state(component + '_heartbeat', 0)
     return dict(name='Исполнитель' if component == 'executor' else 'Монитор', at=at,
-                online=bool(at and now - at < 300), enabled=service_enabled(store, component))
+                online=bool(at and now - at < MAX_AGE), enabled=service_enabled(store, component))
 
 
 def system_status(settings, store, now=None, *, snapshot=None):

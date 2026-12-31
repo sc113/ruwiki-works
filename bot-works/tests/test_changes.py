@@ -2,8 +2,6 @@ import time
 from datetime import datetime
 from unittest.mock import Mock
 
-import pytest
-
 from toolforge_app.dispatcher import Monitor
 from toolforge_app.health import system_status
 from toolforge_app.schedules import get_schedule, next_change_poll
@@ -109,11 +107,11 @@ def test_poll_boundaries_follow_moscow_clock(settings):
 def test_change_monitor_wakes_at_second_zero(monkeypatch):
     clock = Mock()
     clock.time.return_value = 59.75
-    clock.sleep.side_effect = StopIteration
+    stopping = Mock()
+    stopping.is_set.side_effect = [False, True]
     monkeypatch.setattr('toolforge_app.dispatcher.time', clock)
-    with pytest.raises(StopIteration):
-        Monitor._repeat(Mock(), align=True)
-    clock.sleep.assert_called_once_with(.25)
+    Monitor._repeat(Mock(), stopping, align=True)
+    stopping.wait.assert_called_once_with(.25)
 
 
 def test_failure_does_not_skip_a_batch(settings, store, wiki):

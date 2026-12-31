@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 from .config import Settings
-from .runtime import service_enabled
+from .runtime import service_enabled, shutdown_event
 from .schedules import MAP_TASK, schedule_recurring
 from .storage import Store
 
@@ -27,8 +27,10 @@ def run_build():
 
 def tick(settings, store, now):
     store.set_state("rulesmap:heartbeat", now)
-    schedule_recurring(settings, store, SLUG, now)
-    due = [job for job in store.queue(SLUG) if job["due_at"] <= now]
+    jobs = store.queue(SLUG)
+    if not any(job["kind"] == "daily" for job in jobs):
+        schedule_recurring(settings, store, SLUG, now)
+    due = [job for job in jobs if job["due_at"] <= now]
     if not due or not enabled(store):
         return
     try:
@@ -45,14 +47,15 @@ def tick(settings, store, now):
 
 
 def main():
+    stopping = shutdown_event()
     settings = Settings.from_env()
-    store = Store(settings.database_url)
-    while True:
+    store = Store(settings.database_url, pool_size=1)
+    while not stopping.is_set():
         try:
             tick(settings, store, time.time())
         except subprocess.SubprocessError:
             print("Map build failed or timed out", flush=True)
-        time.sleep(CHECK_SECONDS)
+        stopping.wait(CHECK_SECONDS)
 
 
 if __name__ == "__main__":

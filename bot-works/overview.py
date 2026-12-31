@@ -69,7 +69,7 @@ def _cards(settings, store, snapshot, now, *, only=None, details=False):
                 pending = [job for job in pending
                            if any(job[key] != value for key, value in active_job.items())]
         prefix = task.slug + ":" if maintenance else ""
-        heartbeat = snapshot.get_state(prefix + "worker_heartbeat", 0)
+        heartbeat = max(snapshot.get_state(prefix + "worker_heartbeat", 0), snapshot.get_state("executor_heartbeat", 0))
         online = now - heartbeat < max(300, settings.poll_seconds * 4)
         error = snapshot.get_state(prefix + "worker_error") or report.get("monitor_error")
         failed = latest and latest["status"] == "failed" and not (

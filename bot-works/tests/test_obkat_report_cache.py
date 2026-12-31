@@ -64,7 +64,7 @@ def test_failed_invalidation_rolls_back_page_and_keeps_cached_report(settings, s
     version = store.get_state('obkat:pages_version')
 
     def fail(conn, cursor, statement, parameters, context, executemany):
-        if statement.startswith('UPDATE state'):
+        if statement.startswith(('UPDATE state', 'INSERT INTO state')):
             raise RuntimeError('Database write failed')
 
     event.listen(store.engine, 'before_cursor_execute', fail)
