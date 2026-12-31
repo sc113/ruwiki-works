@@ -33,7 +33,10 @@ def create_app(settings=None, store=None, *, admin_preview=False):
         return app
     app.register_blueprint(catalog)
     register_map(app)
+    from kartoteka.activity import RequestHistory
     from kartoteka.app import app as cards
+
+    history = RequestHistory(app.extensions["store"].engine)
 
     def kartoteka(environ, start_response):
         # Подписанная сессия проверяется порталом. Ключ и данные OAuth остаются в нём.
@@ -45,6 +48,7 @@ def create_app(settings=None, store=None, *, admin_preview=False):
                         response.status_code = 403
                         return response(environ, start_response)
                     environ["kartoteka.csrf"] = session["csrf"]
+        environ["kartoteka.history"] = history
         return cards(environ, start_response)
 
     app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {KARTOTEKA: kartoteka})

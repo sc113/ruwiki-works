@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from kartoteka import app as service
-from kartoteka.activity import PAGE_SIZE, WINDOW
+from kartoteka.activity import PAGE_SIZE
 
 
 class CardActivityTests(unittest.TestCase):
@@ -82,12 +82,26 @@ class CardActivityTests(unittest.TestCase):
         self.assertIsNotNone(newer["readAt"])
         self.assertIsNone(older["readAt"])
 
-    def test_pagination_and_retention(self):
+    def test_history_outlives_the_24_hour_rating(self):
+        key = service.scan_key(self.info)
+        start = int(time.time())
+        with patch.object(time, "time", return_value=start):
+            self.open_card()
+            service.save_rating(key, "result", {"properties": []})
+            self.assertEqual(self.stats()["rows"][0]["expiresAt"], start + 86400)
+        with patch.object(time, "time", return_value=start + 86400):
+            self.assertIsNone(service.read_rating(key, "result")[0])
+            self.assertIsNone(self.stats()["rows"][0]["expiresAt"])
+        with patch.object(time, "time", return_value=start + 31 * 86400 - 1):
+            service.standalone_history().purge()
+            self.assertEqual(self.stats()["total"], 1)
+        with patch.object(time, "time", return_value=start + 31 * 86400):
+            self.assertEqual(self.stats()["total"], 0)
+            service.standalone_history().purge()
+        self.assertEqual(self.stats()["total"], 0)
+
+    def test_pagination(self):
         for _ in range(PAGE_SIZE + 1):
             self.open_card()
         self.assertEqual(len(self.stats()["rows"]), PAGE_SIZE)
         self.assertEqual(len(self.stats(PAGE_SIZE)["rows"]), 1)
-        with patch.object(time, "time", return_value=time.time() + WINDOW + 2):
-            self.assertEqual(self.stats()["total"], 0)
-            service.purge_expired()
-        self.assertEqual(self.stats()["total"], 0)

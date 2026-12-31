@@ -114,7 +114,7 @@ function attachStatistics(dialog, api, el, refreshData) {
       if (start && !data.rows.length) return load(0);
       offset = start;
       size = data.pageSize;
-      message.textContent = data.total ? '' : 'За последние сутки запросов ещё нет.';
+      message.textContent = data.total ? '' : 'За 31 день запросов не было.';
       summary.replaceChildren(...[['Запросов', data.total], ['Карточек', data.cards],
         ['Из кэша', data.hits], ['Чтений ВД', data.reads]].map(([label, count]) => {
         const item = el('div', label);

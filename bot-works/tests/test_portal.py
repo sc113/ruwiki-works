@@ -72,6 +72,36 @@ def test_kartoteka_routes_are_isolated(client):
     assert client.get("/kartoteka/admin").status_code == 404
 
 
+def test_kartoteka_statistics_survive_web_replacement(client, settings, tmp_path, monkeypatch):
+    from kartoteka import app as cards
+    from toolforge_app.storage import Store
+
+    info = dict(pageid=1, revision=1, title="Шаблон:Книга", redirects=[])
+    monkeypatch.setattr(cards, "card_info", lambda title: info)
+    monkeypatch.setitem(cards.app.config, "RATING_DB", tmp_path / "old" / "ratings.db")
+    cards.save_rating(cards.scan_key(info), "result", {"properties": []})
+    api = "/kartoteka/api/"
+    token = client.get(api + "template?title=Книга").json["requestId"]
+    client.get(api + "rating?title=Книга&revision=1", headers={"X-Card-Request": token})
+
+    monkeypatch.setitem(cards.app.config, "RATING_DB", tmp_path / "new" / "ratings.db")
+    reopened = Store(settings.database_url)
+    try:
+        replacement = create_app(settings, reopened).test_client()
+        assert replacement.get(api + "statistics").status_code == 403
+        with replacement.session_transaction() as state:
+            state.update(username="admin", admin_preview=False, csrf="token")
+        assert "Запросы за 31 день" in replacement.get("/kartoteka").text
+        stats = replacement.get(api + "statistics").json
+        assert stats["total"] == stats["hits"] == 1
+        row, = stats["rows"]
+        assert row["title"] == "Книга"
+        assert row["expiresAt"] is None
+        assert "rating_key" not in row
+    finally:
+        reopened.engine.dispose()
+
+
 def test_kartoteka_only_owner_can_refresh_fresh_data(client, tmp_path, monkeypatch):
     from kartoteka import app as cards
     from kartoteka.snapshot import Snapshot

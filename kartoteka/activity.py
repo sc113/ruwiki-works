@@ -1,88 +1,107 @@
-"""Short-lived, anonymous history of card requests and Wikidata scans."""
+"""Anonymous history of card requests and Wikidata scans."""
 
 import logging
-import sqlite3
 import time
-from contextlib import closing
+from functools import lru_cache
+from threading import Lock
 from uuid import uuid4
+
+from sqlalchemy import (
+    BigInteger, Column, Integer, MetaData, String, Table, Text, URL, create_engine, func, select,
+)
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.pool import NullPool
 
 
 LOG = logging.getLogger(__name__)
-WINDOW = 86400
+WINDOW = 31 * 86400
 PAGE_SIZE = 50
+LOCAL_LOCK = Lock()
+
+card_requests = Table(
+    "kartoteka_requests", MetaData(),
+    Column("id", Integer, primary_key=True),
+    Column("token", String(32), nullable=False, unique=True),
+    Column("requested_at", BigInteger, nullable=False, index=True),
+    Column("title", String(255), nullable=False),
+    Column("rating_key", Text, nullable=False),
+    Column("cached", Integer, nullable=False, default=0),
+    Column("job_id", String(36), unique=True),
+    Column("wd_at", BigInteger),
+    Column("state", String(16), nullable=False, default="opened"),
+)
 
 
-def create_history(db):
-    db.execute("""CREATE TABLE IF NOT EXISTS card_requests (
-        token TEXT PRIMARY KEY, requested_at INTEGER NOT NULL, title TEXT NOT NULL, rating_key TEXT NOT NULL,
-        cached INTEGER NOT NULL DEFAULT 0, job_id TEXT UNIQUE, wd_at INTEGER, state TEXT NOT NULL DEFAULT 'opened'
-    )""")
-    db.execute("CREATE INDEX IF NOT EXISTS requests_time ON card_requests(requested_at)")
+@lru_cache(maxsize=1)
+def local_history(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    engine = create_engine(URL.create("sqlite", database=str(path)), poolclass=NullPool)
+    with LOCAL_LOCK:
+        return RequestHistory(engine)
 
 
 class RequestHistory:
-    def __init__(self, connect):
-        self.connect = connect
+    def __init__(self, engine):
+        self.engine = engine
+        card_requests.create(engine, checkfirst=True)
 
-    def write(self, query, args):
+    def write(self, statement):
         # A busy statistics database must not interrupt a card lookup or a scan.
         try:
-            with closing(self.connect()) as db, db:
-                return db.execute(query, args).rowcount
-        except (OSError, sqlite3.Error):
+            with self.engine.begin() as conn:
+                return conn.execute(statement).rowcount
+        except SQLAlchemyError:
             LOG.warning("Unable to record card activity", exc_info=True)
             return None
 
+    def purge(self):
+        self.write(card_requests.delete().where(card_requests.c.requested_at <= int(time.time()) - WINDOW))
+
     def open(self, title, key):
         token = uuid4().hex
-        self.write("INSERT INTO card_requests(token, requested_at, title, rating_key) VALUES (?, ?, ?, ?)",
-                   (token, int(time.time()), title, key))
+        self.write(card_requests.insert().values(token=token, requested_at=int(time.time()), title=title, rating_key=key))
         return token
+
+    @staticmethod
+    def pending(token, key):
+        c = card_requests.c
+        return card_requests.update().where(c.token == token, c.rating_key == key, c.job_id.is_(None))
 
     def cache_hit(self, token, key):
         if token:
-            self.write("UPDATE card_requests SET cached=1 WHERE token=? AND rating_key=? AND job_id IS NULL",
-                       (token, key))
+            self.write(self.pending(token, key).values(cached=1))
 
     def attach(self, token, title, key, job_id, *, shared=False):
         if shared:
-            self.write("""UPDATE card_requests SET state='shared'
-                          WHERE token=? AND rating_key=? AND job_id IS NULL""", (token, key))
+            self.write(self.pending(token, key).values(state="shared"))
             return
-        changed = self.write("""UPDATE card_requests SET job_id=?, state='queued'
-                                WHERE token=? AND rating_key=? AND job_id IS NULL""", (job_id, token, key))
+        changed = self.write(self.pending(token, key).values(job_id=job_id, state="queued"))
         if changed == 0:
             # A repeated scan or a direct API call starts its own row.
-            self.write("""INSERT INTO card_requests(token, requested_at, title, rating_key, job_id, state)
-                          VALUES (?, ?, ?, ?, ?, 'queued')""", (uuid4().hex, int(time.time()), title, key, job_id))
+            self.write(card_requests.insert().values(
+                token=uuid4().hex, requested_at=int(time.time()), title=title,
+                rating_key=key, job_id=job_id, state="queued",
+            ))
 
     def reading(self, job_id):
-        self.write("UPDATE card_requests SET wd_at=? WHERE job_id=?", (int(time.time()), job_id))
+        self.write(card_requests.update().where(card_requests.c.job_id == job_id).values(wd_at=int(time.time())))
 
     def status(self, job_id, state):
-        self.write("UPDATE card_requests SET state=? WHERE job_id=?", (state, job_id))
+        self.write(card_requests.update().where(card_requests.c.job_id == job_id).values(state=state))
 
-    def page(self, offset, rating_lifetime, active):
-        now = int(time.time())
-        since = now - WINDOW
-        with closing(self.connect()) as db:
-            db.row_factory = sqlite3.Row
-            db.execute("BEGIN")
-            summary = db.execute("""SELECT count(*) AS total, count(DISTINCT title) AS cards,
-                count(wd_at) AS reads, count(*) FILTER (WHERE cached=1) AS hits
-                FROM card_requests WHERE requested_at>?""", (since,)).fetchone()
-            rows = db.execute("""SELECT q.requested_at AS requestedAt, q.title, q.cached,
-                q.state, q.wd_at AS readAt, q.job_id, r.saved_at AS savedAt
-                FROM card_requests q LEFT JOIN ratings r
-                ON r.key=q.rating_key AND r.kind='result' AND r.saved_at>?
-                WHERE q.requested_at>? ORDER BY q.requested_at DESC, q.rowid DESC LIMIT ? OFFSET ?""",
-                (now - rating_lifetime, since, PAGE_SIZE, offset))
-            entries = []
-            for row in rows:
-                item = dict(row)
-                job_id = item.pop("job_id")
-                if item["state"] in {"queued", "running"} and job_id not in active:
-                    item["state"] = "interrupted"
-                item["expiresAt"] = item["savedAt"] + rating_lifetime if item["savedAt"] else None
-                entries.append(item)
+    def page(self, offset, active):
+        c = card_requests.c
+        recent = c.requested_at > int(time.time()) - WINDOW
+        totals = select(func.count().label("total"), func.count(c.title.distinct()).label("cards"),
+                        func.count(c.wd_at).label("reads"), func.count(func.nullif(c.cached, 0)).label("hits"))
+        page = select(c.requested_at.label("requestedAt"), c.title, c.cached, c.state,
+                      c.wd_at.label("readAt"), c.job_id, c.rating_key).where(recent)
+        with self.engine.connect() as conn:
+            summary = conn.execute(totals.where(recent)).mappings().one()
+            rows = conn.execute(page.order_by(c.requested_at.desc(), c.id.desc()).limit(PAGE_SIZE).offset(offset))
+            entries = [dict(row) for row in rows.mappings()]
+        for item in entries:
+            job_id = item.pop("job_id")
+            if item["state"] in {"queued", "running"} and job_id not in active:
+                item["state"] = "interrupted"
         return dict(summary) | {"rows": entries, "pageSize": PAGE_SIZE}

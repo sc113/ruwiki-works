@@ -17,7 +17,7 @@ from uuid import uuid4
 
 from flask import Flask, jsonify, render_template, request
 
-from .activity import RequestHistory, WINDOW, create_history
+from .activity import local_history
 from .analysis import SERVICE, analyze, rewrite_aliases, template_name
 from .snapshot import Snapshot, update_status
 from .suggestions import PropertySearch
@@ -141,9 +141,21 @@ def refresh_shared_data():
     current_property_search()
 
 
-def auto_update():
+def standalone_history():
+    return local_history(app.config["RATING_DB"].with_name("history.sqlite3"))
+
+
+def request_history():
+    return request.environ.get("kartoteka.history") or standalone_history()
+
+
+def auto_update(history):
+    next_purge = 0
     while True:
         try:
+            if time.monotonic() >= next_purge:
+                history.purge()
+                next_purge = time.monotonic() + 3600
             purge_expired()
             refresh_shared_data()
         except Exception:
@@ -152,13 +164,15 @@ def auto_update():
 
 
 # Start in the serving process, never in the Flask reloader parent.
-scheduler = Thread(target=auto_update, name="kartoteka-updates", daemon=True)
+scheduler = None
 
 
 @app.get("/", strict_slashes=False)
 def index():
+    global scheduler
     with POPULAR_LOCK:
-        if not app.testing and scheduler.ident is None:
+        if not app.testing and scheduler is None:
+            scheduler = Thread(target=auto_update, args=(request_history(),), name="kartoteka-updates", daemon=True)
             scheduler.start()
     return render_template("index.html", csrf=request.environ.get("kartoteka.csrf"))
 
@@ -179,7 +193,7 @@ def read_snapshot(cache, force, *, wait=True):
 def template():
     info = card_info(request.args.get("title", ""))
     data = {key: value for key, value in info.items() if key != "source"}
-    data["requestId"] = history.open(template_name(info["title"]), scan_key(info))
+    data["requestId"] = request_history().open(template_name(info["title"]), scan_key(info))
     return jsonify(data)
 
 
@@ -528,11 +542,7 @@ def rating_db():
         key TEXT NOT NULL, kind TEXT NOT NULL, saved_at INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (key, kind)
     )""")
     db.execute("CREATE INDEX IF NOT EXISTS ratings_saved ON ratings(saved_at)")
-    create_history(db)
     return db
-
-
-history = RequestHistory(rating_db)
 
 
 @app.get("/api/statistics")
@@ -544,7 +554,20 @@ def statistics():
         return jsonify(error="Некорректное смещение."), 400
     with JOBS_LOCK:
         active = {key for key, job in JOBS.items() if job["state"] in {"queued", "running"}}
-    return jsonify(history.page(offset, RATING_MAX_AGE, active))
+    page = request_history().page(offset, active)
+    # Only the current container knows which ratings are still available.
+    keys = list({row["rating_key"] for row in page["rows"]})
+    if keys:
+        placeholders = ",".join("?" for _ in keys)
+        with closing(rating_db()) as db:
+            saved = dict(db.execute(f"""SELECT key, saved_at FROM ratings
+                WHERE kind='result' AND saved_at>? AND key IN ({placeholders})""",
+                (time.time() - RATING_MAX_AGE, *keys)))
+        for row in page["rows"]:
+            timestamp = saved.get(row.pop("rating_key"))
+            row["savedAt"] = timestamp
+            row["expiresAt"] = timestamp + RATING_MAX_AGE if timestamp else None
+    return jsonify(page)
 
 
 def purge_expired():
@@ -554,7 +577,6 @@ def purge_expired():
             if JOBS[job_id].get("expires", float("inf")) <= now:
                 del JOBS[job_id]
     with closing(rating_db()) as db, db:
-        db.execute("DELETE FROM card_requests WHERE requested_at <= ?", (time.time() - WINDOW,))
         db.execute("DELETE FROM ratings WHERE kind!='qids' AND saved_at <= ?", (time.time() - RATING_MAX_AGE,))
         db.execute("""DELETE FROM ratings WHERE kind='qids' AND NOT EXISTS (
             SELECT 1 FROM ratings AS progress WHERE progress.key=ratings.key AND progress.kind='checkpoint')""")
@@ -619,7 +641,7 @@ def cached_rating():
     key = scan_key(info)
     result, checked_at = read_rating(key, "result")
     if result:
-        history.cache_hit(request.headers.get("X-Card-Request"), key)
+        request_history().cache_hit(request.headers.get("X-Card-Request"), key)
         apply_property_index(result)
     return jsonify(result=result, checkedAt=checked_at, resumable=has_checkpoint(key))
 
@@ -636,7 +658,8 @@ def apply_property_index(result):
         result.pop("labelsUnavailable", None)
 
 
-def execute_scan(job_id, info, resume):
+def execute_scan(job_id, info, resume, history=None):
+    history = history or standalone_history()
     reading = False
 
     def update(**values):
@@ -695,24 +718,30 @@ def start_scan():
     token = request.headers.get("X-Card-Request")
     property_cache.read(refresh=True)
     key = scan_key(info)
+    history = request_history()
+    result = None
     with JOBS_LOCK:
-        for job_id, job in JOBS.items():
-            if job["key"] == key and job["state"] in {"queued", "running"}:
-                history.attach(token, title, key, job_id, shared=True)
-                return jsonify(id=job_id), 202
-        resume = not force and has_checkpoint(key)
-        if not force and not resume:
-            result, checked_at = read_rating(key, "result")
-            if result is not None:
-                history.cache_hit(token, key)
-                apply_property_index(result)
-                return jsonify(result=result, checkedAt=checked_at)
-        if sum(job["state"] in {"queued", "running"} for job in JOBS.values()) >= 8:
-            return jsonify(error="Очередь сканирования занята. Повторите запрос позже."), 503
-        job_id = str(uuid4())
-        JOBS[job_id] = {"key": key, "state": "queued", "progress": {"stage": "queued"}}
+        running = {job["key"]: job_id for job_id, job in JOBS.items() if job["state"] in {"queued", "running"}}
+        shared_id = running.get(key)
+        if not shared_id:
+            resume = not force and has_checkpoint(key)
+            if not force and not resume:
+                result, checked_at = read_rating(key, "result")
+            if result is None:
+                if len(running) >= 8:
+                    return jsonify(error="Очередь сканирования занята. Повторите запрос позже."), 503
+                job_id = str(uuid4())
+                JOBS[job_id] = {"key": key, "state": "queued", "progress": {"stage": "queued"}}
+    # Keep network database calls outside the scan queue lock.
+    if shared_id:
+        history.attach(token, title, key, shared_id, shared=True)
+        return jsonify(id=shared_id), 202
+    if result is not None:
+        history.cache_hit(token, key)
+        apply_property_index(result)
+        return jsonify(result=result, checkedAt=checked_at)
     history.attach(token, template_name(info["title"]), key, job_id)
-    WORKERS.submit(execute_scan, job_id, info, resume)
+    WORKERS.submit(execute_scan, job_id, info, resume, history=history)
     return jsonify(id=job_id), 202
 
 
